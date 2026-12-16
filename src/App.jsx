@@ -14,7 +14,7 @@ const ICON_ALIASES = { skills: 'copilot', note: 'onenote', generic: 'm365' };
 const PRACTICE_PREFIX = '__ambot_practice__';
 const isPractice = t => t.id.startsWith(PRACTICE_PREFIX);
 const SETTINGS_TABS = [
-  ['content', 'Course content', 'Sub modules and topics', 'M4 5h16M4 12h16M4 19h10'],
+  ['content', 'Course content', 'Titles and topics', 'M4 5h16M4 12h16M4 19h10'],
   ['links', 'Quick links', 'Websites in the Links menu', 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
   ['appearance', 'Appearance', 'Logo and mode names', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M3 12h9'],
   ['general', 'Timer & backup', 'Chime, download, restore', 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z'],
@@ -133,6 +133,8 @@ export default function App({ onSignOut }) {
 
   const railMode = !!prefs.sidebarCollapsed;
   const allDaysOpen = days.every(d => !prefs.collapsedDays[d.id]);
+  const [topicQuery, setTopicQuery] = useState('');
+  const query = topicQuery.trim().toLowerCase(), searching = !!query;
   const visibleTopics = topics.filter(t => isPractice(t) === !!prefs.practiceMode);
   // A topic whose day was removed outside the app is shown under the first day.
   const dayOf = t => (days.some(d => d.id === t.day) ? t.day : days[0].id);
@@ -217,9 +219,9 @@ export default function App({ onSignOut }) {
     const name = dayForm.name.trim().slice(0, 45); if (!name) return;
     let row;
     if (dayForm.editingId) { row = { ...days.find(d => d.id === dayForm.editingId), name }; setDays(ds => ds.map(d => (d.id === row.id ? row : d))); }
-    else { if (days.length >= 30) { notify('Maximum of 30 sub modules.'); return; } row = { id: makeID(), name, position: nextPosition(days) }; setDays(ds => [...ds, row]); }
+    else { if (days.length >= 30) { notify('Maximum of 30 titles.'); return; } row = { id: makeID(), name, position: nextPosition(days) }; setDays(ds => [...ds, row]); }
     clearDayEdit();
-    if (await db(supabase.from('days').upsert(row))) notify(dayForm.editingId ? 'Sub module renamed.' : 'Sub module added.');
+    if (await db(supabase.from('days').upsert(row))) notify(dayForm.editingId ? 'Title renamed.' : 'Title added.');
   }
   async function moveDay(id, delta) {
     if (needDaysTable()) return;
@@ -232,10 +234,10 @@ export default function App({ onSignOut }) {
     if (needDaysTable()) return;
     const d = days.find(x => x.id === id); if (!d || days.length <= 1) return;
     if (topics.some(t => t.day === id)) { notify('Move or delete the topics in "' + d.name + '" first (' + modeNames.workshop + ' and ' + modeNames.practice + ').'); return; }
-    if (!confirm('Delete the sub module "' + d.name + '"?')) return;
+    if (!confirm('Delete the title "' + d.name + '"?')) return;
     setDays(ds => ds.filter(x => x.id !== id)); if (dayForm.editingId === id) clearDayEdit();
     if (topicForm.day === id) setTopicForm(f => ({ ...f, day: days.find(x => x.id !== id).id }));
-    if (await db(supabase.from('days').delete().eq('id', id))) notify('Sub module deleted.');
+    if (await db(supabase.from('days').delete().eq('id', id))) notify('Title deleted.');
   }
   async function onTopicIconFile(e) {
     const file = e.target.files?.[0]; if (!file) return; const version = ++iconUploadVersion.current;
@@ -371,7 +373,7 @@ export default function App({ onSignOut }) {
       <label className="field-label" htmlFor="topicNameInput">{topicForm.editingId ? 'Topic name' : 'New topic name'}</label>
       <input ref={topicNameRef} autoFocus className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
       <div className="field-pair">
-        <div><label className="field-label" htmlFor="topicDaySelect">Sub module</label><select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+        <div><label className="field-label" htmlFor="topicDaySelect">Title</label><select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
         <div><label className="field-label" htmlFor="topicIconSelect">Icon</label><select className="form-field" id="topicIconSelect" value={topicForm.icon} onChange={e => setTopicForm(f => ({ ...f, icon: e.target.value }))}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
       </div>
       <div className="topic-icon-tools">
@@ -395,11 +397,12 @@ export default function App({ onSignOut }) {
   function onTabsPointerUp(e) { if (tabsDrag.current?.moved) { e.currentTarget.classList.remove('dragging'); tabsDrag.current = { justDragged: true }; } else tabsDrag.current = null; }
   function onTabsClickCapture(e) { if (tabsDrag.current?.justDragged) { e.stopPropagation(); e.preventDefault(); } tabsDrag.current = null; }
   const tabNameShown = currentTab?.name || '';
+  const tabIndex = current && currentTab ? current.tabs.indexOf(currentTab) : -1;
   return (
     <>
       <header className="topbar">
         <div className="logo" aria-label="Ambot365"><img id="brandLogo" className="brand-logo-img" alt="Ambot365" src={logoSrc} onError={logoFallback} /></div>
-        <div className="header-heading"><p className="eyebrow">AMBOT365 WEBINAR</p><h1>Microsoft 365 Copilot Prompt Workshop</h1></div>
+        <div className="header-heading"><h1>Microsoft 365 Copilot Prompt Workshop</h1></div>
         <div className="header-actions">
           <div className="links-holder" ref={linksHolderRef}>
             <button className="btn links-button" type="button" aria-haspopup="true" aria-expanded={linksOpen} aria-controls="linksMenu" onClick={() => setLinksOpen(o => !o)}>Links ▾</button>
@@ -410,9 +413,10 @@ export default function App({ onSignOut }) {
             </div>
           </div>
           <Timer chime={prefs.chime} notify={notify} modalOpenRef={timeModalOpen} closeModalRef={closeTimeModal} />
-          <button className="btn icon-btn" type="button" title="Open Settings" aria-label="Open settings" onClick={openSettings}><svg className="svgicon" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="M19.4 15.3c.1-.5.2-1 .2-1.5s-.1-1-.2-1.5l2-1.5-2-3.5-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 4h-4l-.4 2.7A7.6 7.6 0 0 0 7 8.2l-2.4-.9-2 3.5 2 1.5c-.1.5-.2 1-.2 1.5s.1 1 .2 1.5l-2 1.5 2 3.5 2.4-.9a7.6 7.6 0 0 0 2.6 1.5L10 22h4l.4-2.7a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.5-2-1.5Z" /></svg> Settings</button>
-          <button className="btn icon-btn" type="button" title="Toggle fullscreen" onClick={toggleFullscreen}><svg className="svgicon" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3" /></svg><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
-          <button className="btn icon-btn" type="button" title="Sign out" onClick={signOut}><svg className="svgicon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg><span>Sign out</span></button>
+          <span className="header-divider" aria-hidden="true" />
+          <button className="btn icon-btn icon-only" type="button" title={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} aria-label={isFullscreen ? 'Exit fullscreen' : 'Fullscreen'} onClick={toggleFullscreen}><svg className="svgicon" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3" /></svg><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
+          <button className="btn icon-btn icon-only" type="button" title="Settings" aria-label="Open settings" onClick={openSettings}><svg className="svgicon" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="M19.4 15.3c.1-.5.2-1 .2-1.5s-.1-1-.2-1.5l2-1.5-2-3.5-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 4h-4l-.4 2.7A7.6 7.6 0 0 0 7 8.2l-2.4-.9-2 3.5 2 1.5c-.1.5-.2 1-.2 1.5s.1 1 .2 1.5l-2 1.5 2 3.5 2.4-.9a7.6 7.6 0 0 0 2.6 1.5L10 22h4l.4-2.7a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.5-2-1.5Z" /></svg> Settings</button>
+          <button className="btn icon-btn icon-only" type="button" title="Sign out" aria-label="Sign out" onClick={signOut}><svg className="svgicon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg><span>Sign out</span></button>
         </div>
       </header>
       <main>
@@ -442,19 +446,30 @@ export default function App({ onSignOut }) {
             ) : (
               <>
               <div className="side-tools">
-                <button type="button" className="side-expand" onClick={() => updatePrefs({ collapsedDays: Object.fromEntries(days.map(d => [d.id, allDaysOpen])) })}>{allDaysOpen ? 'Collapse all' : 'Expand all'}</button>
+                <label className="side-search-wrap">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7" /><path d="m20 20-3.5-3.5" /></svg>
+                  <input type="search" className="side-search" placeholder="Find a topic" aria-label="Find a topic" value={topicQuery} onChange={e => setTopicQuery(e.target.value)} onKeyDown={e => { if (e.key === 'Escape' && topicQuery) { e.stopPropagation(); setTopicQuery(''); } }} />
+                </label>
+                {!searching && (
+                  <button type="button" className="side-expand" title={allDaysOpen ? 'Collapse all titles' : 'Expand all titles'} aria-label={allDaysOpen ? 'Collapse all titles' : 'Expand all titles'} onClick={() => updatePrefs({ collapsedDays: Object.fromEntries(days.map(d => [d.id, allDaysOpen])) })}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d={allDaysOpen ? 'm7 11 5-5 5 5M7 18l5-5 5 5' : 'm7 6 5 5 5-5M7 13l5 5 5-5'} /></svg>
+                  </button>
+                )}
               </div>
-              <div className="topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics by sub module'}>
+              <div className="topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics by title'}>
                 {days.map(day => {
-                  const members = visibleTopics.filter(t => dayOf(t) === day.id);
+                  const all = visibleTopics.filter(t => dayOf(t) === day.id);
+                  const members = searching ? all.filter(t => t.name.toLowerCase().includes(query)) : all;
+                  if (searching && !members.length) return null;
                   return (
-                    <details key={day.id} className="day-group" data-day={day.id} open={!prefs.collapsedDays[day.id]} onToggle={e => { const collapsed = !e.currentTarget.open; if (prefs.collapsedDays[day.id] !== collapsed) updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day.id]: collapsed } }); }}>
-                      <summary><span className="day-chevron" aria-hidden="true" /><span className="day-name">{day.name}</span><span className="day-count" aria-label={members.length + ' topics'}>{members.length}</span></summary>
+                    // While searching every matching group is open; the saved open/closed state is left alone.
+                    <details key={day.id} className="day-group" data-day={day.id} open={searching || !prefs.collapsedDays[day.id]} onToggle={e => { if (searching) return; const collapsed = !e.currentTarget.open; if (prefs.collapsedDays[day.id] !== collapsed) updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day.id]: collapsed } }); }}>
+                      <summary title={day.name}><span className="day-chevron" aria-hidden="true" /><span className="day-name">{day.name}</span><span className="day-count" aria-label={all.length + ' topics'}>{all.length}</span></summary>
                       <div className="day-topics">
                         {members.map((t, index) => (
                           <span key={t.id} style={{ display: 'contents' }}>
-                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /><span>{t.name}</span></button>
-                            {day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
+                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /><span className="topic-name">{t.name}</span><span className="topic-prompts" title={t.tabs.length + (t.tabs.length === 1 ? ' prompt' : ' prompts')} aria-label={t.tabs.length + ' prompts'}>{t.tabs.length}</span></button>
+                            {!searching && day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
                           </span>
                         ))}
                         {!members.length && <div className="empty-day">{loading ? 'Loading…' : 'No topics yet'}</div>}
@@ -462,10 +477,11 @@ export default function App({ onSignOut }) {
                     </details>
                   );
                 })}
+                {searching && !visibleTopics.some(t => t.name.toLowerCase().includes(query)) && <p className="side-empty">No topic matches “{topicQuery.trim()}”.</p>}
               </div>
               </>
             )}
-            <button type="button" className="side-manage" onClick={() => { setSettingsTab('content'); openSettings(); }} title="Manage topics and sub modules" aria-label="Manage topics and sub modules">{gearSVG}{!railMode && <span>Manage topics</span>}</button>
+            <button type="button" className="side-manage" onClick={() => { setSettingsTab('content'); openSettings(); }} title="Manage topics and titles" aria-label="Manage topics and titles">{gearSVG}{!railMode && <span>Manage topics</span>}</button>
           </aside>
           <article className="editor-card">
             {loadError ? (
@@ -475,21 +491,29 @@ export default function App({ onSignOut }) {
             ) : (
               <>
                 <div className="editor-header">
-                  <div className="editor-headline"><h2>{current.name}</h2><span className="topic-meta">{current.tabs.length} prompt{current.tabs.length === 1 ? '' : 's'}</span></div>
+                  <div className="editor-headline">
+                    <div className="editor-where"><span className="editor-module">{days.find(d => d.id === dayOf(current))?.name}</span><h2><AppIcon icon={current.icon} iconData={current.iconData} />{current.name}</h2></div>
+                  </div>
                   <div className="tabs-shell" role="tablist" aria-label="Prompt tabs" onPointerDown={onTabsPointerDown} onPointerMove={onTabsPointerMove} onPointerUp={onTabsPointerUp} onPointerCancel={onTabsPointerUp} onClickCapture={onTabsClickCapture}>
                     {current.tabs.map(x => <button key={x.id} type="button" className={'prompt-tab' + (x.id === currentTab?.id ? ' active' : '')} role="tab" aria-selected={x.id === currentTab?.id} title="Click to select; double-click to rename" onClick={() => selectTab(current.id, x.id)} onDoubleClick={() => openNameModal('rename')}>{x.name}</button>)}
                     <button type="button" className="add-tab" aria-label="Add prompt" title="Add prompt" onClick={() => openNameModal('add')}>+</button>
                   </div>
                 </div>
                 <div className="prompt-main">
-                  <div className="prompt-toolbar"><h3 className="prompt-title">{tabNameShown}</h3><div className="prompt-controls">
+                  <div className="prompt-toolbar"><h3 className="prompt-title" title={tabNameShown}>Prompt {tabIndex + 1} <span>of {current.tabs.length}</span></h3><div className="prompt-controls">
                     <button className="btn small tool-btn" type="button" title="Rename prompt" aria-label="Rename prompt" onClick={() => openNameModal('rename')} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z" /><path d="m13 6 5 5" /></svg></button>
                     <button className="btn small tool-btn danger" type="button" title="Delete prompt" aria-label="Delete prompt" disabled={current.tabs.length <= 1} onClick={deleteTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg></button>
                     <button className="btn small tool-btn" type="button" title="Paste prompt" aria-label="Paste prompt" onClick={pastePrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4" /><rect x="9" y="2" width="6" height="4" rx="1" /><path d="M8 11h8M8 15h6" /></svg></button>
-                    <button className="btn small tool-btn" type="button" title="Copy prompt" aria-label="Copy prompt" onClick={copyPrompt}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H3v13h5" /></svg></button>
+                    <button className="btn primary copy-btn" type="button" onClick={copyPrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H3v13h5" /></svg>Copy prompt</button>
                   </div></div>
                   <textarea ref={editorRef} className="editor" spellCheck aria-label="Editable prompt" placeholder="Type or paste your exercise prompt here..." value={currentTab?.text || ''} onChange={onEditorChange} onBlur={() => currentTab && flushText(currentTab.id)} disabled={!currentTab} />
-                  <div className="editor-foot"><span className="saved">Topic and prompt changes auto-save to the database.</span><span>{countWords(currentTab?.text || '')} words</span></div>
+                  <div className="editor-foot">
+                    <span className="saved">Saved automatically</span><span className="word-count">{countWords(currentTab?.text || '')} words</span>
+                    <div className="step-nav">
+                      <button className="btn small" type="button" disabled={tabIndex <= 0} onClick={() => selectTab(current.id, current.tabs[tabIndex - 1].id)}>‹ Previous</button>
+                      <button className="btn small" type="button" disabled={tabIndex < 0 || tabIndex >= current.tabs.length - 1} onClick={() => selectTab(current.id, current.tabs[tabIndex + 1].id)}>Next prompt ›</button>
+                    </div>
+                  </div>
                 </div>
               </>
             )}
@@ -522,7 +546,7 @@ export default function App({ onSignOut }) {
                     <button type="button" className={'ds-segment' + (prefs.practiceMode ? ' active' : '')} aria-pressed={!!prefs.practiceMode} onClick={() => { clearTopicEdit(); updatePrefs({ practiceMode: true }); }}>{modeNames.practice}</button>
                   </div>
                 </header>
-                {!daysTableReady && <p className="set-note">Run <code>supabase/schema.sql</code> in the Supabase SQL Editor to add, rename or reorder sub modules.</p>}
+                {!daysTableReady && <p className="set-note">Run <code>supabase/schema.sql</code> in the Supabase SQL Editor to add, rename or reorder titles.</p>}
                 <ol className="outline">
                   {days.map((day, di) => {
                     const members = visibleTopics.filter(t => dayOf(t) === day.id);
@@ -530,7 +554,7 @@ export default function App({ onSignOut }) {
                       <li key={day.id} className="outline-module">
                         {dayForm.editingId === day.id ? (
                           <form className="outline-module-head renaming" onSubmit={submitDay}>
-                            <input className="form-field" autoFocus aria-label="Sub module name" type="text" maxLength={45} required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
+                            <input className="form-field" autoFocus aria-label="Title name" type="text" maxLength={45} required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
                             <button className="btn primary small" type="submit">Save</button>
                             <button className="btn small" type="button" onClick={clearDayEdit}>Cancel</button>
                           </form>
@@ -553,7 +577,7 @@ export default function App({ onSignOut }) {
                               <div className="row-actions">
                                 <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' up'} title="Move up" disabled={index === 0} onClick={() => moveTopic(t.id, -1)}>{upSVG}</button>
                                 <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' down'} title="Move down" disabled={index === members.length - 1} onClick={() => moveTopic(t.id, 1)}>{downSVG}</button>
-                                <button type="button" className="icon-action" aria-label={'Edit ' + t.name} title="Edit name, sub module or icon" onClick={() => editTopic(t.id)}>{editSVG}</button>
+                                <button type="button" className="icon-action" aria-label={'Edit ' + t.name} title="Edit name, title or icon" onClick={() => editTopic(t.id)}>{editSVG}</button>
                                 <button type="button" className="icon-action danger" aria-label={'Delete ' + t.name} title="Delete" disabled={topics.length <= 1} onClick={() => deleteTopic(t.id)}>{trashSVG}</button>
                               </div>
                             </li>
@@ -566,10 +590,10 @@ export default function App({ onSignOut }) {
                 </ol>
                 {!dayForm.editingId && (
                   <form className="outline-new" onSubmit={submitDay}>
-                    <label className="field-label" htmlFor="dayNameInput">New sub module</label>
+                    <label className="field-label" htmlFor="dayNameInput">New title</label>
                     <div className="outline-new-row">
                       <input className="form-field" id="dayNameInput" type="text" maxLength={45} placeholder="e.g. 09 Copilot for Loop" required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
-                      <button className="btn primary small" type="submit">Add sub module</button>
+                      <button className="btn primary small" type="submit">Add title</button>
                     </div>
                   </form>
                 )}
@@ -635,7 +659,7 @@ export default function App({ onSignOut }) {
                   <label className="tick-row"><input type="checkbox" checked={!!prefs.chime} onChange={e => updatePrefs({ chime: e.target.checked })} /> Play a short chime when time ends</label>
                 </div>
                 <div className="set-card">
-                  <h4>Backup</h4><p>Download every sub module, topic, prompt and link as one file, or restore from a file. Restoring replaces what is here now.</p>
+                  <h4>Backup</h4><p>Download every title, topic, prompt and link as one file, or restore from a file. Restoring replaces what is here now.</p>
                   <div className="form-row"><button className="btn small" type="button" onClick={exportBackup}>Download backup</button><button className="btn small" type="button" onClick={() => backupFileRef.current.click()}>Restore from file</button><input ref={backupFileRef} className="hidden" type="file" accept="application/json,.json" onChange={onBackupFile} /></div>
                 </div>
               </section>
