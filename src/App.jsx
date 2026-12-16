@@ -5,7 +5,8 @@ import Timer from './Timer.jsx';
 const PREFS_KEY = 'ambot365_workshop_prefs';
 const WEBSITE_LOGO = 'https://ambot365.com/assets/AmBot%20365-Logo-DRLX41D4.png';
 const INCLUDED_LOGO = '/logo.png';
-const DAYS = [{ id: 'day1', name: 'Day 1' }, { id: 'day2', name: 'Day 2' }];
+// Used until the days table exists (run supabase/schema.sql), and as the starting list.
+const DEFAULT_DAYS = [{ id: 'day1', name: 'Day 1', position: 0 }, { id: 'day2', name: 'Day 2', position: 1 }];
 const ICONS = [['copilot', 'Microsoft 365 Copilot'], ['m365', 'Microsoft 365'], ['word', 'Word'], ['excel', 'Excel'], ['powerpoint', 'PowerPoint'], ['outlook', 'Outlook'], ['teams', 'Teams'], ['onenote', 'OneNote / Notebook'], ['sharepoint', 'SharePoint'], ['onedrive', 'OneDrive'], ['loop', 'Loop'], ['forms', 'Forms'], ['powerbi', 'Power BI'], ['image', 'Image generation']];
 // Icon names saved before the official logos map onto them.
 const ICON_ALIASES = { skills: 'copilot', note: 'onenote', generic: 'm365' };
@@ -23,7 +24,13 @@ function safeIconData(value) { return typeof value === 'string' && value.length 
 function checkedUrl(raw) { try { const u = new URL(String(raw).trim()); if (!['https:', 'http:'].includes(u.protocol) || u.username || u.password) return null; return u.href; } catch { return null; } }
 
 // Validates an imported backup (same format the original HTML exported).
-function safeTopics(t) {
+function safeDays(value) {
+  if (!Array.isArray(value) || !value.length) return null;
+  const seen = new Set();
+  const clean = value.slice(0, 30).filter(d => d && d.id && typeof d.name === 'string' && d.name.trim() && !seen.has(String(d.id)) && seen.add(String(d.id))).map((d, i) => ({ id: String(d.id).slice(0, 80), name: d.name.trim().slice(0, 45), position: i }));
+  return clean.length ? clean : null;
+}
+function safeTopics(t, dayIds) {
   if (!Array.isArray(t) || !t.length || t.length > 150) return null;
   const seenTopics = new Set(), seenTabs = new Set();
   const clean = t.map((topic, position) => {
@@ -31,7 +38,7 @@ function safeTopics(t) {
     let id = String(topic.id || makeID()); if (seenTopics.has(id)) id = makeID(); seenTopics.add(id);
     const tabs = topic.tabs.slice(0, 120).map((tab, i) => { if (!tab) return null; let tid = String(tab.id || makeID()); if (seenTabs.has(tid)) tid = makeID(); seenTabs.add(tid); return { id: tid, name: String(tab.name || 'Prompt').slice(0, 65), text: String(tab.text || '').slice(0, 200000), position: i }; });
     if (!tabs.every(Boolean)) return null;
-    return { id, name: String(topic.name || 'Topic').slice(0, 45), icon: iconNames.has(topic.icon) ? topic.icon : 'generic', iconData: safeIconData(topic.iconData), day: topic.day === 'day2' ? 'day2' : 'day1', position, tabs };
+    return { id, name: String(topic.name || 'Topic').slice(0, 45), icon: iconNames.has(topic.icon) ? topic.icon : 'generic', iconData: safeIconData(topic.iconData), day: dayIds.includes(topic.day) ? topic.day : dayIds[0], position, tabs };
   });
   return clean.every(Boolean) ? clean : null;
 }
@@ -60,6 +67,9 @@ function AppIcon({ icon, iconData }) {
 export default function App({ onSignOut }) {
   const [topics, setTopics] = useState([]);
   const [links, setLinks] = useState([]);
+  const [days, setDays] = useState(DEFAULT_DAYS);
+  const [daysTableReady, setDaysTableReady] = useState(true);
+  const [dayForm, setDayForm] = useState({ editingId: null, name: '' });
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [prefs, setPrefs] = useState(() => ({ selectedTopic: null, activeTabs: {}, collapsedDays: { day1: false, day2: true }, chime: false, logoMode: 'included', logoData: '', ...loadPrefs() }));
@@ -85,13 +95,17 @@ export default function App({ onSignOut }) {
   useEffect(() => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* prefs are a convenience only */ } }, [prefs]);
 
   async function loadAll() {
-    const [t, p, l] = await Promise.all([
+    const [t, p, l, d] = await Promise.all([
       supabase.from('topics').select('*').order('position'),
       supabase.from('prompts').select('*').order('position'),
       supabase.from('links').select('*').order('position'),
+      supabase.from('days').select('*').order('position'),
     ]);
     const error = t.error || p.error || l.error;
     if (error) { setLoadError(error.message); setLoading(false); return; }
+    // Without the days table the app keeps working with Day 1 / Day 2, but days cannot be edited.
+    setDaysTableReady(!d.error);
+    setDays(!d.error && d.data.length ? d.data : DEFAULT_DAYS);
     setTopics(t.data.map(x => ({ id: x.id, name: x.name, icon: x.icon, iconData: x.icon_data, day: x.day, position: x.position, tabs: p.data.filter(y => y.topic_id === x.id) })));
     setLinks(l.data);
     setLoadError(''); setLoading(false);
@@ -99,6 +113,8 @@ export default function App({ onSignOut }) {
   useEffect(() => { loadAll(); }, []);
 
   const visibleTopics = topics.filter(t => isPractice(t) === !!prefs.practiceMode);
+  // A topic whose day was removed outside the app is shown under the first day.
+  const dayOf = t => (days.some(d => d.id === t.day) ? t.day : days[0].id);
   const current = visibleTopics.find(t => t.id === prefs.selectedTopic) || visibleTopics[0];
   const currentTab = current && (current.tabs.find(x => x.id === prefs.activeTabs[current.id]) || current.tabs[0]);
   const setTopic = (id, fn) => setTopics(ts => ts.map(t => (t.id === id ? fn(t) : t)));
@@ -169,7 +185,36 @@ export default function App({ onSignOut }) {
     if (await db(supabase.from('topics').upsert(changed.map(topicRow)))) notify(t.name + ' moved ' + (delta < 0 ? 'up.' : 'down.'));
   }
   function editTopic(id) { const t = topics.find(x => x.id === id); if (!t) return; setSettingsTab('topics'); iconUploadVersion.current++; setTopicForm({ editingId: id, name: t.name, day: t.day, icon: t.icon, iconData: t.iconData || '' }); topicNameRef.current?.focus(); }
-  function clearTopicEdit() { iconUploadVersion.current++; setTopicForm({ editingId: null, name: '', day: current?.day || 'day1', icon: 'copilot', iconData: '' }); }
+  function clearTopicEdit() { iconUploadVersion.current++; setTopicForm({ editingId: null, name: '', day: current?.day || days[0]?.id || 'day1', icon: 'copilot', iconData: '' }); }
+
+  // ---- Workshop days (Day 1, Day 2, or any title)
+  const needDaysTable = () => { if (daysTableReady) return false; notify('Run supabase/schema.sql in Supabase first to enable editable days.'); return true; };
+  const clearDayEdit = () => setDayForm({ editingId: null, name: '' });
+  async function submitDay(e) {
+    e.preventDefault(); if (needDaysTable()) return;
+    const name = dayForm.name.trim().slice(0, 45); if (!name) return;
+    let row;
+    if (dayForm.editingId) { row = { ...days.find(d => d.id === dayForm.editingId), name }; setDays(ds => ds.map(d => (d.id === row.id ? row : d))); }
+    else { if (days.length >= 30) { notify('Maximum of 30 days.'); return; } row = { id: makeID(), name, position: nextPosition(days) }; setDays(ds => [...ds, row]); }
+    clearDayEdit();
+    if (await db(supabase.from('days').upsert(row))) notify(dayForm.editingId ? 'Day renamed.' : 'Day added.');
+  }
+  async function moveDay(id, delta) {
+    if (needDaysTable()) return;
+    const i = days.findIndex(d => d.id === id), j = i + delta; if (i < 0 || !days[j]) return;
+    const next = [...days]; [next[i], next[j]] = [next[j], next[i]];
+    const rows = next.map((d, position) => ({ ...d, position })); setDays(rows);
+    if (await db(supabase.from('days').upsert(rows))) notify(days[i].name + ' moved ' + (delta < 0 ? 'up.' : 'down.'));
+  }
+  async function deleteDay(id) {
+    if (needDaysTable()) return;
+    const d = days.find(x => x.id === id); if (!d || days.length <= 1) return;
+    if (topics.some(t => t.day === id)) { notify('Move or delete the topics in "' + d.name + '" first (Workshop and Practice).'); return; }
+    if (!confirm('Delete the day "' + d.name + '"?')) return;
+    setDays(ds => ds.filter(x => x.id !== id)); if (dayForm.editingId === id) clearDayEdit();
+    if (topicForm.day === id) setTopicForm(f => ({ ...f, day: days.find(x => x.id !== id).id }));
+    if (await db(supabase.from('days').delete().eq('id', id))) notify('Day deleted.');
+  }
   async function onTopicIconFile(e) {
     const file = e.target.files?.[0]; if (!file) return; const version = ++iconUploadVersion.current;
     try {
@@ -182,7 +227,7 @@ export default function App({ onSignOut }) {
     } catch (err) { if (version === iconUploadVersion.current) notify(err.message || 'Could not load the icon.'); } finally { e.target.value = ''; }
   }
   async function submitTopic(e) {
-    e.preventDefault(); const { editingId, icon, iconData } = topicForm, name = topicForm.name.trim().slice(0, 45), day = topicForm.day === 'day2' ? 'day2' : 'day1'; if (!name) return;
+    e.preventDefault(); const { editingId, icon, iconData } = topicForm, name = topicForm.name.trim().slice(0, 45), day = days.some(d => d.id === topicForm.day) ? topicForm.day : days[0].id; if (!name) return;
     let ok;
     if (editingId) {
       const t = topics.find(x => x.id === editingId); if (!t) return;
@@ -250,7 +295,7 @@ export default function App({ onSignOut }) {
   function closeSettings() { setSettingsOpen(false); drawerPrevFocus.current?.focus?.(); }
   function exportBackup() {
     flushAll();
-    const data = { format: 'ambot365-workshop', version: 4, exportedAt: new Date().toISOString(), schemaVersion: 4, topics: topics.map(t => ({ ...t, activeTab: prefs.activeTabs[t.id] || t.tabs[0]?.id })), selectedTopic: current?.id, collapsedDays: prefs.collapsedDays, chime: prefs.chime, links, logoData: prefs.logoData, logoMode: prefs.logoMode };
+    const data = { format: 'ambot365-workshop', version: 4, exportedAt: new Date().toISOString(), schemaVersion: 4, days, topics: topics.map(t => ({ ...t, activeTab: prefs.activeTabs[t.id] || t.tabs[0]?.id })), selectedTopic: current?.id, collapsedDays: prefs.collapsedDays, chime: prefs.chime, links, logoData: prefs.logoData, logoMode: prefs.logoMode };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'Ambot365_Prompt_Workshop_Backup.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
     notify('Backup exported.');
@@ -259,12 +304,16 @@ export default function App({ onSignOut }) {
     const file = e.target.files?.[0]; if (!file) return;
     try {
       if (file.size > 10 * 1024 * 1024) throw Error('File is too large.');
-      const raw = JSON.parse(await file.text()), newTopics = safeTopics(raw?.topics); if (!newTopics) throw Error('Invalid backup.');
+      const raw = JSON.parse(await file.text());
+      // Older backups have no days list; keep the current days for those.
+      const newDays = (daysTableReady && safeDays(raw?.days)) || days;
+      const newTopics = safeTopics(raw?.topics, newDays.map(d => d.id)); if (!newTopics) throw Error('Invalid backup.');
       const newLinks = Array.isArray(raw.links) ? safeLinks(raw.links) : links;
       if (!confirm('Replace existing topics and prompts with this backup?')) return;
       Object.values(pendingText.current).forEach(j => clearTimeout(j.timer)); pendingText.current = {};
       // Write the new rows first, then remove the old ones, so a failure never leaves the DB empty.
-      const ok = await db(supabase.from('topics').upsert(newTopics.map(topicRow)))
+      const ok = (!daysTableReady || await db(supabase.from('days').upsert(newDays)))
+        && await db(supabase.from('topics').upsert(newTopics.map(topicRow)))
         && await db(supabase.from('prompts').upsert(newTopics.flatMap(t => t.tabs.map(p => promptRow(t.id, p)))))
         && await db(supabase.from('links').upsert(newLinks));
       if (!ok) { await loadAll(); return; }
@@ -274,6 +323,8 @@ export default function App({ onSignOut }) {
       if (oldPrompts.length) await db(supabase.from('prompts').delete().in('id', oldPrompts));
       if (oldTopics.length) await db(supabase.from('topics').delete().in('id', oldTopics));
       if (oldLinks.length) await db(supabase.from('links').delete().in('id', oldLinks));
+      const keepDays = new Set(newDays.map(d => d.id)), oldDays = days.map(d => d.id).filter(id => !keepDays.has(id));
+      if (daysTableReady && oldDays.length) await db(supabase.from('days').delete().in('id', oldDays));
       const activeTabs = Object.fromEntries(raw.topics.filter(t => t?.id && t.activeTab).map(t => [String(t.id), String(t.activeTab)]));
       updatePrefs({ selectedTopic: keepTopics.has(raw.selectedTopic) ? raw.selectedTopic : newTopics[0].id, activeTabs, chime: !!raw.chime });
       clearTopicEdit(); clearLinkEdit(); await loadAll(); notify('Backup restored.');
@@ -323,8 +374,8 @@ export default function App({ onSignOut }) {
             </div>
             <h2 className="side-label">{prefs.practiceMode ? 'Practice topics' : 'Topics'}</h2><p className="side-hint">Choose a day. Manage topics in Settings.</p>
             <div className="topics" aria-label="Webinar topics by day">
-              {DAYS.map(day => {
-                const members = visibleTopics.filter(t => t.day === day.id);
+              {days.map(day => {
+                const members = visibleTopics.filter(t => dayOf(t) === day.id);
                 return (
                   <details key={day.id} className="day-group" data-day={day.id} open={!prefs.collapsedDays[day.id]} onToggle={e => { const collapsed = !e.currentTarget.open; if (prefs.collapsedDays[day.id] !== collapsed) updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day.id]: collapsed } }); }}>
                     <summary>{day.name}<span className="day-count">{members.length} topics</span></summary>
@@ -381,12 +432,30 @@ export default function App({ onSignOut }) {
 
         {settingsTab === 'topics' && (
           <div role="tabpanel">
+            <form className="settings-card" onSubmit={submitDay}>
+              <h3>Workshop days</h3>
+              <p className="settings-subtitle">Rename Day 1 / Day 2, or add another day with any title.</p>
+              {!daysTableReady && <p className="smallnote">Run <code>supabase/schema.sql</code> in the Supabase SQL Editor to enable editing days.</p>}
+              {days.map((d, index) => (
+                <div key={d.id} className={'setting-item' + (dayForm.editingId === d.id ? ' editing' : '')}>
+                  <div className="setting-name"><span title={d.name}>{d.name}</span></div>
+                  <div className="setting-actions">
+                    {[[-1, '↑'], [1, '↓']].map(([delta, label]) => <button key={delta} type="button" className="btn small move-topic" aria-label={'Move ' + d.name + (delta < 0 ? ' up' : ' down')} disabled={delta < 0 ? index === 0 : index === days.length - 1} onClick={() => moveDay(d.id, delta)}>{label}</button>)}
+                    <button className="btn small" type="button" aria-label={'Rename ' + d.name} onClick={() => setDayForm({ editingId: d.id, name: d.name })}>Rename</button>
+                    <button className="btn small danger" type="button" aria-label={'Delete ' + d.name} disabled={days.length <= 1} onClick={() => deleteDay(d.id)}>Delete</button>
+                  </div>
+                </div>
+              ))}
+              <label className="field-label" htmlFor="dayNameInput">{dayForm.editingId ? 'New name' : 'New day title'}</label>
+              <input className="form-field" id="dayNameInput" type="text" maxLength={45} placeholder="e.g. Day 3 or Advanced Copilot" required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
+              <div className="form-row"><button className="btn primary small" type="submit">{dayForm.editingId ? 'Save name' : 'Add day'}</button><button className={'btn small' + (dayForm.editingId ? '' : ' hidden')} type="button" onClick={clearDayEdit}>Cancel</button></div>
+            </form>
             <form className="settings-card" onSubmit={submitTopic}>
               <h3>{topicForm.editingId ? 'Edit topic' : prefs.practiceMode ? 'Add a practice topic' : 'Add a workshop topic'}</h3>
               <label className="field-label" htmlFor="topicNameInput">Topic name</label>
               <input ref={topicNameRef} className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
               <label className="field-label" htmlFor="topicDaySelect">Workshop day</label>
-              <select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{DAYS.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
+              <select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
               <label className="field-label" htmlFor="topicIconSelect">Topic icon</label>
               <select className="form-field" id="topicIconSelect" value={topicForm.icon} onChange={e => setTopicForm(f => ({ ...f, icon: e.target.value }))}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
               <div className="topic-icon-tools">
@@ -399,8 +468,8 @@ export default function App({ onSignOut }) {
               <div className="form-row"><button className="btn primary" type="submit">{topicForm.editingId ? 'Save changes' : 'Add topic'}</button><button className={'btn' + (topicForm.editingId ? '' : ' hidden')} type="button" onClick={clearTopicEdit}>Cancel</button></div>
             </form>
             <h3 className="settings-heading">{prefs.practiceMode ? 'Practice topics' : 'Workshop topics'}</h3><p className="settings-subtitle">Use ↑ and ↓ to reorder within a day. Edit loads the topic into the form above.</p>
-            {DAYS.map(day => {
-              const members = visibleTopics.filter(t => t.day === day.id);
+            {days.map(day => {
+              const members = visibleTopics.filter(t => dayOf(t) === day.id);
               return (
                 <div key={day.id}>
                   <h4 className="setting-day-title">{day.name} · {members.length}</h4>
