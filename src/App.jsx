@@ -13,7 +13,12 @@ const ICON_ALIASES = { skills: 'copilot', note: 'onenote', generic: 'm365' };
 // Practice topics are marked by this ID prefix (same as the Excel template's Topic ID column).
 const PRACTICE_PREFIX = '__ambot_practice__';
 const isPractice = t => t.id.startsWith(PRACTICE_PREFIX);
-const SETTINGS_TABS = [['topics', 'Topics'], ['links', 'Links'], ['branding', 'Branding'], ['general', 'Timer & backup']];
+const SETTINGS_TABS = [
+  ['content', 'Course content', 'Sub modules and topics', 'M4 5h16M4 12h16M4 19h10'],
+  ['links', 'Quick links', 'Websites in the Links menu', 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
+  ['appearance', 'Appearance', 'Logo and mode names', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18ZM12 3v18M3 12h9'],
+  ['general', 'Timer & backup', 'Chime, download, restore', 'M12 7v5l3 2M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z'],
+];
 const iconNames = new Set([...ICONS.map(i => i[0]), ...Object.keys(ICON_ALIASES)]);
 const makeID = () => 'id-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 8);
 const normalizedName = name => String(name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -56,7 +61,11 @@ function loadPrefs() {
 }
 
 const imgSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m4 17 5-5 3.3 3.2 2.6-2.6L21 19" /></svg>;
-const panelSVG = <svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></svg>;
+const panelSVG = <svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" /></svg>;
+const upSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>;
+const downSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>;
+const editSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z" /></svg>;
+const trashSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15" /></svg>;
 const gearSVG = <svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>;
 function AppIcon({ icon, iconData }) {
   const uploaded = safeIconData(iconData);
@@ -78,10 +87,10 @@ export default function App({ onSignOut }) {
   const [toast, setToast] = useState({ msg: '', show: false });
   const [linksOpen, setLinksOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [settingsTab, setSettingsTab] = useState('topics');
+  const [settingsTab, setSettingsTab] = useState('content');
   const [nameModal, setNameModal] = useState(null); // 'add' | 'rename' | null
   const [nameInput, setNameInput] = useState('');
-  const [topicForm, setTopicForm] = useState({ editingId: null, name: '', day: 'day1', icon: 'copilot', iconData: '' });
+  const [topicForm, setTopicForm] = useState({ editingId: null, adding: null, name: '', day: 'day1', icon: 'copilot', iconData: '' });
   const [linkForm, setLinkForm] = useState({ editingId: null, name: '', url: '' });
   const [isFullscreen, setIsFullscreen] = useState(false);
   const toastTimer = useRef(), pendingText = useRef({}), iconUploadVersion = useRef(0);
@@ -123,6 +132,7 @@ export default function App({ onSignOut }) {
   useEffect(() => { loadAll(); }, []);
 
   const railMode = !!prefs.sidebarCollapsed;
+  const allDaysOpen = days.every(d => !prefs.collapsedDays[d.id]);
   const visibleTopics = topics.filter(t => isPractice(t) === !!prefs.practiceMode);
   // A topic whose day was removed outside the app is shown under the first day.
   const dayOf = t => (days.some(d => d.id === t.day) ? t.day : days[0].id);
@@ -195,8 +205,9 @@ export default function App({ onSignOut }) {
     const changed = next.filter(x => topics.find(y => y.id === x.id).position !== x.position);
     if (await db(supabase.from('topics').upsert(changed.map(topicRow)))) notify(t.name + ' moved ' + (delta < 0 ? 'up.' : 'down.'));
   }
-  function editTopic(id) { const t = topics.find(x => x.id === id); if (!t) return; setSettingsTab('topics'); iconUploadVersion.current++; setTopicForm({ editingId: id, name: t.name, day: t.day, icon: t.icon, iconData: t.iconData || '' }); topicNameRef.current?.focus(); }
-  function clearTopicEdit() { iconUploadVersion.current++; setTopicForm({ editingId: null, name: '', day: current?.day || days[0]?.id || 'day1', icon: 'copilot', iconData: '' }); }
+  function editTopic(id) { const t = topics.find(x => x.id === id); if (!t) return; setSettingsTab('content'); iconUploadVersion.current++; setTopicForm({ editingId: id, adding: null, name: t.name, day: t.day, icon: t.icon, iconData: t.iconData || '' }); }
+  function startAddTopic(day) { iconUploadVersion.current++; setTopicForm({ editingId: null, adding: day, name: '', day, icon: 'copilot', iconData: '' }); }
+  function clearTopicEdit() { iconUploadVersion.current++; setTopicForm({ editingId: null, adding: null, name: '', day: current?.day || days[0]?.id || 'day1', icon: 'copilot', iconData: '' }); }
 
   // ---- Workshop days (Day 1, Day 2, or any title)
   const needDaysTable = () => { if (daysTableReady) return false; notify('Run supabase/schema.sql in Supabase first to enable editable days.'); return true; };
@@ -206,9 +217,9 @@ export default function App({ onSignOut }) {
     const name = dayForm.name.trim().slice(0, 45); if (!name) return;
     let row;
     if (dayForm.editingId) { row = { ...days.find(d => d.id === dayForm.editingId), name }; setDays(ds => ds.map(d => (d.id === row.id ? row : d))); }
-    else { if (days.length >= 30) { notify('Maximum of 30 days.'); return; } row = { id: makeID(), name, position: nextPosition(days) }; setDays(ds => [...ds, row]); }
+    else { if (days.length >= 30) { notify('Maximum of 30 sub modules.'); return; } row = { id: makeID(), name, position: nextPosition(days) }; setDays(ds => [...ds, row]); }
     clearDayEdit();
-    if (await db(supabase.from('days').upsert(row))) notify(dayForm.editingId ? 'Day renamed.' : 'Day added.');
+    if (await db(supabase.from('days').upsert(row))) notify(dayForm.editingId ? 'Sub module renamed.' : 'Sub module added.');
   }
   async function moveDay(id, delta) {
     if (needDaysTable()) return;
@@ -221,10 +232,10 @@ export default function App({ onSignOut }) {
     if (needDaysTable()) return;
     const d = days.find(x => x.id === id); if (!d || days.length <= 1) return;
     if (topics.some(t => t.day === id)) { notify('Move or delete the topics in "' + d.name + '" first (' + modeNames.workshop + ' and ' + modeNames.practice + ').'); return; }
-    if (!confirm('Delete the day "' + d.name + '"?')) return;
+    if (!confirm('Delete the sub module "' + d.name + '"?')) return;
     setDays(ds => ds.filter(x => x.id !== id)); if (dayForm.editingId === id) clearDayEdit();
     if (topicForm.day === id) setTopicForm(f => ({ ...f, day: days.find(x => x.id !== id).id }));
-    if (await db(supabase.from('days').delete().eq('id', id))) notify('Day deleted.');
+    if (await db(supabase.from('days').delete().eq('id', id))) notify('Sub module deleted.');
   }
   async function onTopicIconFile(e) {
     const file = e.target.files?.[0]; if (!file) return; const version = ++iconUploadVersion.current;
@@ -253,7 +264,7 @@ export default function App({ onSignOut }) {
       ok = await db(supabase.from('topics').insert(topicRow(t))) && await db(supabase.from('prompts').insert(promptRow(t.id, tab)));
     }
     updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day]: false } });
-    clearTopicEdit(); if (ok) notify(editingId ? 'Topic updated.' : 'Topic added.');
+    clearTopicEdit(); if (ok) notify(editingId ? 'Topic saved.' : 'Topic added.');
   }
   async function deleteTopic(id) {
     const t = topics.find(x => x.id === id); if (!t || topics.length <= 1) return;
@@ -309,7 +320,7 @@ export default function App({ onSignOut }) {
     const data = { format: 'ambot365-workshop', version: 4, exportedAt: new Date().toISOString(), schemaVersion: 4, days, topics: topics.map(t => ({ ...t, activeTab: prefs.activeTabs[t.id] || t.tabs[0]?.id })), selectedTopic: current?.id, collapsedDays: prefs.collapsedDays, chime: prefs.chime, links, logoData: prefs.logoData, logoMode: prefs.logoMode };
     const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
     const a = document.createElement('a'); a.href = url; a.download = 'Ambot365_Prompt_Workshop_Backup.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 2000);
-    notify('Backup exported.');
+    notify('Backup downloaded.');
   }
   async function onBackupFile(e) {
     const file = e.target.files?.[0]; if (!file) return;
@@ -355,6 +366,34 @@ export default function App({ onSignOut }) {
     document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey);
   }, [linksOpen, nameModal, settingsOpen]);
 
+  const topicEditor = (
+    <form className="topic-editor" onSubmit={submitTopic}>
+      <label className="field-label" htmlFor="topicNameInput">{topicForm.editingId ? 'Topic name' : 'New topic name'}</label>
+      <input ref={topicNameRef} autoFocus className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
+      <div className="field-pair">
+        <div><label className="field-label" htmlFor="topicDaySelect">Sub module</label><select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
+        <div><label className="field-label" htmlFor="topicIconSelect">Icon</label><select className="form-field" id="topicIconSelect" value={topicForm.icon} onChange={e => setTopicForm(f => ({ ...f, icon: e.target.value }))}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+      </div>
+      <div className="topic-icon-tools">
+        <div className="topic-icon-preview" aria-label="Icon preview"><AppIcon icon={topicForm.icon} iconData={topicForm.iconData} /></div>
+        <button className="btn small" type="button" onClick={() => iconFileRef.current.click()}>Upload own icon</button>
+        {topicForm.iconData && <button className="btn small" type="button" onClick={() => { iconUploadVersion.current++; setTopicForm(f => ({ ...f, iconData: '' })); }}>Use built-in icon</button>}
+      </div>
+      <div className="form-row"><button className="btn primary small" type="submit">{topicForm.editingId ? 'Save topic' : 'Add topic'}</button><button className="btn small" type="button" onClick={clearTopicEdit}>Cancel</button></div>
+    </form>
+  );
+  // Drag the prompt tab row sideways with the mouse; touch and trackpads scroll natively.
+  const tabsDrag = useRef(null);
+  function onTabsPointerDown(e) { tabsDrag.current = e.pointerType === 'mouse' && e.button === 0 ? { x: e.clientX, left: e.currentTarget.scrollLeft, moved: false } : null; }
+  function onTabsPointerMove(e) {
+    const d = tabsDrag.current; if (!d) return;
+    const dx = e.clientX - d.x;
+    // Capture only once it is a real drag, so a plain click still reaches the tab.
+    if (!d.moved && Math.abs(dx) > 5) { d.moved = true; e.currentTarget.setPointerCapture(e.pointerId); e.currentTarget.classList.add('dragging'); }
+    if (d.moved) e.currentTarget.scrollLeft = d.left - dx;
+  }
+  function onTabsPointerUp(e) { if (tabsDrag.current?.moved) { e.currentTarget.classList.remove('dragging'); tabsDrag.current = { justDragged: true }; } else tabsDrag.current = null; }
+  function onTabsClickCapture(e) { if (tabsDrag.current?.justDragged) { e.stopPropagation(); e.preventDefault(); } tabsDrag.current = null; }
   const tabNameShown = currentTab?.name || '';
   return (
     <>
@@ -380,13 +419,13 @@ export default function App({ onSignOut }) {
         <section className={'workspace' + (railMode ? ' has-rail' : '')} aria-label="Workshop exercises">
           <aside className={'sidebar' + (railMode ? ' is-rail' : '')} aria-label="Topics">
             <div className="side-top">
-              <button type="button" className="side-toggle" onClick={() => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })} aria-expanded={!railMode} aria-label={railMode ? 'Open topic list' : 'Close topic list'} title={railMode ? 'Open topic list' : 'Close topic list'}>{panelSVG}</button>
               {!railMode && (
                 <div className="ds-segmented mode-switch" role="group" aria-label="Mode">
                   <button type="button" className={'ds-segment' + (!prefs.practiceMode ? ' active' : '')} aria-pressed={!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: false })}>{modeNames.workshop}</button>
                   <button type="button" className={'ds-segment' + (prefs.practiceMode ? ' active' : '')} aria-pressed={!!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: true })}>{modeNames.practice}</button>
                 </div>
               )}
+              <button type="button" className="side-toggle" onClick={() => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })} aria-expanded={!railMode} aria-label={railMode ? 'Open topic list' : 'Close topic list'} title={railMode ? 'Open topic list' : 'Close topic list'}>{panelSVG}</button>
             </div>
             {railMode ? (
               <nav className="rail-topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics'}>
@@ -401,7 +440,11 @@ export default function App({ onSignOut }) {
                 })}
               </nav>
             ) : (
-              <div className="topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics by day'}>
+              <>
+              <div className="side-tools">
+                <button type="button" className="side-expand" onClick={() => updatePrefs({ collapsedDays: Object.fromEntries(days.map(d => [d.id, allDaysOpen])) })}>{allDaysOpen ? 'Collapse all' : 'Expand all'}</button>
+              </div>
+              <div className="topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics by sub module'}>
                 {days.map(day => {
                   const members = visibleTopics.filter(t => dayOf(t) === day.id);
                   return (
@@ -420,8 +463,9 @@ export default function App({ onSignOut }) {
                   );
                 })}
               </div>
+              </>
             )}
-            <button type="button" className="side-manage" onClick={() => { setSettingsTab('topics'); openSettings(); }} title="Manage topics and days" aria-label="Manage topics and days">{gearSVG}{!railMode && <span>Manage topics</span>}</button>
+            <button type="button" className="side-manage" onClick={() => { setSettingsTab('content'); openSettings(); }} title="Manage topics and sub modules" aria-label="Manage topics and sub modules">{gearSVG}{!railMode && <span>Manage topics</span>}</button>
           </aside>
           <article className="editor-card">
             {loadError ? (
@@ -432,7 +476,7 @@ export default function App({ onSignOut }) {
               <>
                 <div className="editor-header">
                   <div className="editor-headline"><h2>{current.name}</h2><span className="topic-meta">{current.tabs.length} prompt{current.tabs.length === 1 ? '' : 's'}</span></div>
-                  <div className="tabs-shell" role="tablist" aria-label="Prompt tabs">
+                  <div className="tabs-shell" role="tablist" aria-label="Prompt tabs" onPointerDown={onTabsPointerDown} onPointerMove={onTabsPointerMove} onPointerUp={onTabsPointerUp} onPointerCancel={onTabsPointerUp} onClickCapture={onTabsClickCapture}>
                     {current.tabs.map(x => <button key={x.id} type="button" className={'prompt-tab' + (x.id === currentTab?.id ? ' active' : '')} role="tab" aria-selected={x.id === currentTab?.id} title="Click to select; double-click to rename" onClick={() => selectTab(current.id, x.id)} onDoubleClick={() => openNameModal('rename')}>{x.name}</button>)}
                     <button type="button" className="add-tab" aria-label="Add prompt" title="Add prompt" onClick={() => openNameModal('add')}>+</button>
                   </div>
@@ -454,130 +498,151 @@ export default function App({ onSignOut }) {
       </main>
 
       <div className={'backdrop' + (settingsOpen ? ' open' : '')} onClick={closeSettings} />
-      <aside className={'drawer' + (settingsOpen ? ' open' : '')} aria-labelledby="drawerTitle" aria-modal="true" role="dialog" aria-hidden={!settingsOpen}>
-        <div className="drawer-head"><div><h2 id="drawerTitle">Workshop Settings</h2><p>Manage topics, links, branding and practice options.</p></div><button ref={closeSettingsRef} className="btn close-btn" aria-label="Close settings" onClick={closeSettings}>×</button></div>
-        <div className="ds-segmented settings-tabs" role="tablist" aria-label="Settings sections">
-          {SETTINGS_TABS.map(([id, label]) => <button key={id} type="button" role="tab" aria-selected={settingsTab === id} className={'ds-segment' + (settingsTab === id ? ' active' : '')} onClick={() => setSettingsTab(id)}>{label}</button>)}
-        </div>
-
-        {settingsTab === 'topics' && (
-          <div role="tabpanel">
-            <form className="settings-card" onSubmit={submitModeNames}>
-              <h3>Mode names</h3>
-              <p className="settings-subtitle">The two buttons at the top of the topic list. Saved in this browser.</p>
-              <div className="mode-name-fields">
-                <div><label className="field-label" htmlFor="modeWorkshopInput">First mode</label><input className="form-field" id="modeWorkshopInput" type="text" maxLength={30} required value={modeForm.workshop} onChange={e => setModeForm(f => ({ ...f, workshop: e.target.value }))} /></div>
-                <div><label className="field-label" htmlFor="modePracticeInput">Second mode</label><input className="form-field" id="modePracticeInput" type="text" maxLength={30} required value={modeForm.practice} onChange={e => setModeForm(f => ({ ...f, practice: e.target.value }))} /></div>
-              </div>
-              <div className="form-row"><button className="btn primary small" type="submit">Save names</button></div>
-            </form>
-            <form className="settings-card" onSubmit={submitDay}>
-              <h3>Workshop days</h3>
-              <p className="settings-subtitle">Rename Day 1 / Day 2, or add another day with any title.</p>
-              {!daysTableReady && <p className="smallnote">Run <code>supabase/schema.sql</code> in the Supabase SQL Editor to enable editing days.</p>}
-              {days.map((d, index) => (
-                <div key={d.id} className={'setting-item' + (dayForm.editingId === d.id ? ' editing' : '')}>
-                  <div className="setting-name"><span title={d.name}>{d.name}</span></div>
-                  <div className="setting-actions">
-                    {[[-1, '↑'], [1, '↓']].map(([delta, label]) => <button key={delta} type="button" className="btn small move-topic" aria-label={'Move ' + d.name + (delta < 0 ? ' up' : ' down')} disabled={delta < 0 ? index === 0 : index === days.length - 1} onClick={() => moveDay(d.id, delta)}>{label}</button>)}
-                    <button className="btn small" type="button" aria-label={'Rename ' + d.name} onClick={() => setDayForm({ editingId: d.id, name: d.name })}>Rename</button>
-                    <button className="btn small danger" type="button" aria-label={'Delete ' + d.name} disabled={days.length <= 1} onClick={() => deleteDay(d.id)}>Delete</button>
-                  </div>
-                </div>
-              ))}
-              <label className="field-label" htmlFor="dayNameInput">{dayForm.editingId ? 'New name' : 'New day title'}</label>
-              <input className="form-field" id="dayNameInput" type="text" maxLength={45} placeholder="e.g. Day 3 or Advanced Copilot" required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
-              <div className="form-row"><button className="btn primary small" type="submit">{dayForm.editingId ? 'Save name' : 'Add day'}</button><button className={'btn small' + (dayForm.editingId ? '' : ' hidden')} type="button" onClick={clearDayEdit}>Cancel</button></div>
-            </form>
-            <form className="settings-card" onSubmit={submitTopic}>
-              <h3>{topicForm.editingId ? 'Edit topic' : 'Add a topic to ' + (prefs.practiceMode ? modeNames.practice : modeNames.workshop)}</h3>
-              <label className="field-label" htmlFor="topicNameInput">Topic name</label>
-              <input ref={topicNameRef} className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
-              <label className="field-label" htmlFor="topicDaySelect">Workshop day</label>
-              <select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select>
-              <label className="field-label" htmlFor="topicIconSelect">Topic icon</label>
-              <select className="form-field" id="topicIconSelect" value={topicForm.icon} onChange={e => setTopicForm(f => ({ ...f, icon: e.target.value }))}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-              <div className="topic-icon-tools">
-                <div className="topic-icon-preview" aria-label="Topic icon preview"><AppIcon icon={topicForm.icon} iconData={topicForm.iconData} /></div>
-                <button className="btn small" type="button" onClick={() => iconFileRef.current.click()}>Upload square icon</button>
-                <button className={'btn small' + (topicForm.iconData ? '' : ' hidden')} type="button" onClick={() => { iconUploadVersion.current++; setTopicForm(f => ({ ...f, iconData: '' })); }}>Use built-in icon</button>
-              </div>
-              <input ref={iconFileRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={onTopicIconFile} />
-              <p className="smallnote upload-note">PNG, JPG, WebP, GIF or SVG, up to 5 MB. Images fit inside a square without cropping.</p>
-              <div className="form-row"><button className="btn primary" type="submit">{topicForm.editingId ? 'Save changes' : 'Add topic'}</button><button className={'btn' + (topicForm.editingId ? '' : ' hidden')} type="button" onClick={clearTopicEdit}>Cancel</button></div>
-            </form>
-            <h3 className="settings-heading">{(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics'}</h3><p className="settings-subtitle">Use ↑ and ↓ to reorder within a day. Edit loads the topic into the form above.</p>
-            {days.map(day => {
-              const members = visibleTopics.filter(t => dayOf(t) === day.id);
-              return (
-                <div key={day.id}>
-                  <h4 className="setting-day-title">{day.name} · {members.length}</h4>
-                  {members.map((t, index) => (
-                    <div key={t.id} className={'setting-item' + (topicForm.editingId === t.id ? ' editing' : '')}>
-                      <div className="setting-name"><AppIcon icon={t.icon} iconData={t.iconData} /><span title={t.name}>{t.name}</span></div>
-                      <div className="setting-actions">
-                        {[[-1, '↑'], [1, '↓']].map(([delta, label]) => <button key={delta} type="button" className="btn small move-topic" title={'Move ' + t.name + (delta < 0 ? ' up' : ' down')} aria-label={'Move ' + t.name + (delta < 0 ? ' up' : ' down')} disabled={delta < 0 ? index === 0 : index === members.length - 1} onClick={() => moveTopic(t.id, delta)}>{label}</button>)}
-                        <button className="btn small" type="button" aria-label={'Edit ' + t.name} onClick={() => editTopic(t.id)}>Edit</button>
-                        <button className="btn small danger" type="button" aria-label={'Delete ' + t.name} disabled={topics.length <= 1} onClick={() => deleteTopic(t.id)}>Delete</button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              );
-            })}
-          </div>
-        )}
-
-        {settingsTab === 'links' && (
-          <div role="tabpanel">
-            <form className="settings-card" onSubmit={submitLink}>
-              <h3>{linkForm.editingId ? 'Edit website' : 'Add a website'}</h3>
-              <label className="field-label" htmlFor="linkNameInput">Website name</label>
-              <input ref={linkNameRef} className="form-field" id="linkNameInput" type="text" maxLength={65} placeholder="e.g. Microsoft Copilot" required value={linkForm.name} onChange={e => setLinkForm(f => ({ ...f, name: e.target.value }))} />
-              <label className="field-label" htmlFor="linkUrlInput">Website URL</label>
-              <input className="form-field" id="linkUrlInput" type="url" maxLength={1000} placeholder="https://example.com" required value={linkForm.url} onChange={e => setLinkForm(f => ({ ...f, url: e.target.value }))} />
-              <div className="form-row"><button className="btn primary small" type="submit">{linkForm.editingId ? 'Save link' : 'Add link'}</button><button className={'btn small' + (linkForm.editingId ? '' : ' hidden')} type="button" onClick={clearLinkEdit}>Cancel</button></div>
-            </form>
-            <h3 className="settings-heading">Quick links</h3><p className="settings-subtitle">The Links button opens these websites in a new tab.</p>
-            {!links.length && <p className="smallnote">No links yet.</p>}
-            {links.map(item => (
-              <div key={item.id} className="link-setting-item">
-                <div className="link-setting-text"><strong>{item.name}</strong><small>{item.url}</small></div>
-                <div className="setting-actions"><button type="button" className="btn small" onClick={() => editLink(item.id)}>Edit</button><button type="button" className="btn small danger" onClick={() => deleteLink(item.id)}>Delete</button></div>
-              </div>
+      <div className={'settings' + (settingsOpen ? ' open' : '')} aria-labelledby="settingsTitle" aria-modal="true" role="dialog" aria-hidden={!settingsOpen}>
+        <header className="settings-head">
+          <h2 id="settingsTitle">Settings</h2>
+          <button ref={closeSettingsRef} className="icon-action close" type="button" aria-label="Close settings" title="Close (Esc)" onClick={closeSettings}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg></button>
+        </header>
+        <div className="settings-main">
+          <nav className="settings-nav" aria-label="Settings sections">
+            {SETTINGS_TABS.map(([id, label, hint, icon]) => (
+              <button key={id} type="button" aria-current={settingsTab === id ? 'page' : undefined} onClick={() => setSettingsTab(id)}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={icon} /></svg><strong>{label}</strong><small>{hint}</small>
+              </button>
             ))}
-          </div>
-        )}
+          </nav>
 
-        {settingsTab === 'branding' && (
-          <div role="tabpanel" className="settings-card">
-            <h3>Workshop logo</h3><p className="settings-subtitle">Upload your own logo, or use the logo from the Ambot365 website.</p>
-            <div className="brand-preview"><img alt="Current workshop logo" src={logoSrc} onError={logoFallback} /></div>
-            <div className="form-row">
-              <button className="btn small" type="button" onClick={() => logoFileRef.current.click()}>Upload logo</button>
-              <button className="btn small" type="button" onClick={() => { updatePrefs({ logoMode: 'site' }); notify('Website logo selected. Internet may be required.'); }}>Website logo</button>
-              <button className="btn small" type="button" onClick={() => { updatePrefs({ logoMode: 'included', logoData: '' }); notify('Original workshop logo restored.'); }}>Original</button>
-            </div>
-            <input ref={logoFileRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={onLogoFile} />
-            <p className="smallnote">PNG with transparent background is ideal. The logo choice is saved in this browser.</p>
-          </div>
-        )}
+          <div className="settings-body">
+            {settingsTab === 'content' && (
+              <section aria-labelledby="setContentTitle">
+                <header className="set-head">
+                  <div><h3 id="setContentTitle">Course content</h3><p>Same order as the sidebar. Changes save right away.</p></div>
+                  <div className="ds-segmented set-mode" role="group" aria-label="Edit topics for">
+                    <button type="button" className={'ds-segment' + (!prefs.practiceMode ? ' active' : '')} aria-pressed={!prefs.practiceMode} onClick={() => { clearTopicEdit(); updatePrefs({ practiceMode: false }); }}>{modeNames.workshop}</button>
+                    <button type="button" className={'ds-segment' + (prefs.practiceMode ? ' active' : '')} aria-pressed={!!prefs.practiceMode} onClick={() => { clearTopicEdit(); updatePrefs({ practiceMode: true }); }}>{modeNames.practice}</button>
+                  </div>
+                </header>
+                {!daysTableReady && <p className="set-note">Run <code>supabase/schema.sql</code> in the Supabase SQL Editor to add, rename or reorder sub modules.</p>}
+                <ol className="outline">
+                  {days.map((day, di) => {
+                    const members = visibleTopics.filter(t => dayOf(t) === day.id);
+                    return (
+                      <li key={day.id} className="outline-module">
+                        {dayForm.editingId === day.id ? (
+                          <form className="outline-module-head renaming" onSubmit={submitDay}>
+                            <input className="form-field" autoFocus aria-label="Sub module name" type="text" maxLength={45} required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
+                            <button className="btn primary small" type="submit">Save</button>
+                            <button className="btn small" type="button" onClick={clearDayEdit}>Cancel</button>
+                          </form>
+                        ) : (
+                          <div className="outline-module-head">
+                            <span className="outline-module-name" title={day.name}>{day.name}</span>
+                            <span className="outline-count">{members.length} {members.length === 1 ? 'topic' : 'topics'}</span>
+                            <div className="row-actions">
+                              <button type="button" className="icon-action" aria-label={'Move ' + day.name + ' up'} title="Move up" disabled={di === 0} onClick={() => moveDay(day.id, -1)}>{upSVG}</button>
+                              <button type="button" className="icon-action" aria-label={'Move ' + day.name + ' down'} title="Move down" disabled={di === days.length - 1} onClick={() => moveDay(day.id, 1)}>{downSVG}</button>
+                              <button type="button" className="icon-action" aria-label={'Rename ' + day.name} title="Rename" onClick={() => setDayForm({ editingId: day.id, name: day.name })}>{editSVG}</button>
+                              <button type="button" className="icon-action danger" aria-label={'Delete ' + day.name} title="Delete" disabled={days.length <= 1} onClick={() => deleteDay(day.id)}>{trashSVG}</button>
+                            </div>
+                          </div>
+                        )}
+                        <ul className="outline-topics">
+                          {members.map((t, index) => topicForm.editingId === t.id ? <li key={t.id}>{topicEditor}</li> : (
+                            <li key={t.id} className="outline-topic">
+                              <AppIcon icon={t.icon} iconData={t.iconData} /><span className="outline-topic-name" title={t.name}>{t.name}</span>
+                              <div className="row-actions">
+                                <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' up'} title="Move up" disabled={index === 0} onClick={() => moveTopic(t.id, -1)}>{upSVG}</button>
+                                <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' down'} title="Move down" disabled={index === members.length - 1} onClick={() => moveTopic(t.id, 1)}>{downSVG}</button>
+                                <button type="button" className="icon-action" aria-label={'Edit ' + t.name} title="Edit name, sub module or icon" onClick={() => editTopic(t.id)}>{editSVG}</button>
+                                <button type="button" className="icon-action danger" aria-label={'Delete ' + t.name} title="Delete" disabled={topics.length <= 1} onClick={() => deleteTopic(t.id)}>{trashSVG}</button>
+                              </div>
+                            </li>
+                          ))}
+                          <li>{topicForm.adding === day.id ? topicEditor : <button type="button" className="outline-add" onClick={() => startAddTopic(day.id)}>+ Add topic</button>}</li>
+                        </ul>
+                      </li>
+                    );
+                  })}
+                </ol>
+                {!dayForm.editingId && (
+                  <form className="outline-new" onSubmit={submitDay}>
+                    <label className="field-label" htmlFor="dayNameInput">New sub module</label>
+                    <div className="outline-new-row">
+                      <input className="form-field" id="dayNameInput" type="text" maxLength={45} placeholder="e.g. 09 Copilot for Loop" required value={dayForm.name} onChange={e => setDayForm(f => ({ ...f, name: e.target.value }))} />
+                      <button className="btn primary small" type="submit">Add sub module</button>
+                    </div>
+                  </form>
+                )}
+                <input ref={iconFileRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={onTopicIconFile} />
+              </section>
+            )}
 
-        {settingsTab === 'general' && (
-          <div role="tabpanel">
-            <div className="settings-card">
-              <h3>Timer</h3>
-              <label className="tick-row"><input type="checkbox" checked={!!prefs.chime} onChange={e => updatePrefs({ chime: e.target.checked })} /> Play a short chime when time ends</label>
-              <p className="smallnote">The timer stays visible when you switch between topics and prompts.</p>
-            </div>
-            <div className="settings-card">
-              <h3>Backup</h3>
-              <p className="smallnote">Topics, prompts and links are stored in Supabase. Export a JSON backup any time, or import one (including backups from the old HTML version).</p>
-              <div className="form-row"><button className="btn small" type="button" onClick={exportBackup}>Export backup</button><button className="btn small" type="button" onClick={() => backupFileRef.current.click()}>Import backup</button><input ref={backupFileRef} className="hidden" type="file" accept="application/json,.json" onChange={onBackupFile} /></div>
-            </div>
+            {settingsTab === 'links' && (
+              <section aria-labelledby="setLinksTitle">
+                <header className="set-head"><div><h3 id="setLinksTitle">Quick links</h3><p>Websites listed under the Links button. They open in a new tab.</p></div></header>
+                <ul className="set-list">
+                  {!links.length && <li className="set-empty">No links yet. Add your first website below.</li>}
+                  {links.map(item => (
+                    <li key={item.id} className={'set-list-row' + (linkForm.editingId === item.id ? ' editing' : '')}>
+                      <div className="set-list-text"><strong>{item.name}</strong><small>{item.url}</small></div>
+                      <div className="row-actions">
+                        <button type="button" className="icon-action" aria-label={'Edit ' + item.name} title="Edit" onClick={() => editLink(item.id)}>{editSVG}</button>
+                        <button type="button" className="icon-action danger" aria-label={'Delete ' + item.name} title="Delete" onClick={() => deleteLink(item.id)}>{trashSVG}</button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+                <form className="set-card" onSubmit={submitLink}>
+                  <h4>{linkForm.editingId ? 'Edit website' : 'Add a website'}</h4>
+                  <div className="field-pair">
+                    <div><label className="field-label" htmlFor="linkNameInput">Name</label><input ref={linkNameRef} className="form-field" id="linkNameInput" type="text" maxLength={65} placeholder="e.g. Microsoft Copilot" required value={linkForm.name} onChange={e => setLinkForm(f => ({ ...f, name: e.target.value }))} /></div>
+                    <div><label className="field-label" htmlFor="linkUrlInput">Web address</label><input className="form-field" id="linkUrlInput" type="url" maxLength={1000} placeholder="https://example.com" required value={linkForm.url} onChange={e => setLinkForm(f => ({ ...f, url: e.target.value }))} /></div>
+                  </div>
+                  <div className="form-row"><button className="btn primary small" type="submit">{linkForm.editingId ? 'Save link' : 'Add link'}</button>{linkForm.editingId && <button className="btn small" type="button" onClick={clearLinkEdit}>Cancel</button>}</div>
+                </form>
+              </section>
+            )}
+
+            {settingsTab === 'appearance' && (
+              <section aria-labelledby="setLookTitle">
+                <header className="set-head"><div><h3 id="setLookTitle">Appearance</h3><p>Saved in this browser only.</p></div></header>
+                <div className="set-card">
+                  <h4>Logo</h4><p>Shown at the top left of the page. A PNG with a transparent background looks best.</p>
+                  <div className="brand-preview"><img alt="Current workshop logo" src={logoSrc} onError={logoFallback} /></div>
+                  <div className="form-row">
+                    <button className="btn small" type="button" onClick={() => logoFileRef.current.click()}>Upload logo</button>
+                    <button className="btn small" type="button" onClick={() => { updatePrefs({ logoMode: 'site' }); notify('Website logo selected. Internet may be required.'); }}>Use website logo</button>
+                    <button className="btn small" type="button" onClick={() => { updatePrefs({ logoMode: 'included', logoData: '' }); notify('Original workshop logo restored.'); }}>Restore original</button>
+                  </div>
+                  <input ref={logoFileRef} className="hidden" type="file" accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml" onChange={onLogoFile} />
+                </div>
+                <form className="set-card" onSubmit={submitModeNames}>
+                  <h4>Mode names</h4><p>The two buttons at the top of the sidebar.</p>
+                  <div className="field-pair">
+                    <div><label className="field-label" htmlFor="modeWorkshopInput">First mode</label><input className="form-field" id="modeWorkshopInput" type="text" maxLength={30} required value={modeForm.workshop} onChange={e => setModeForm(f => ({ ...f, workshop: e.target.value }))} /></div>
+                    <div><label className="field-label" htmlFor="modePracticeInput">Second mode</label><input className="form-field" id="modePracticeInput" type="text" maxLength={30} required value={modeForm.practice} onChange={e => setModeForm(f => ({ ...f, practice: e.target.value }))} /></div>
+                  </div>
+                  <div className="form-row"><button className="btn primary small" type="submit">Save names</button></div>
+                </form>
+              </section>
+            )}
+
+            {settingsTab === 'general' && (
+              <section aria-labelledby="setGeneralTitle">
+                <header className="set-head"><div><h3 id="setGeneralTitle">Timer &amp; backup</h3><p>Session sound and a copy of all your content.</p></div></header>
+                <div className="set-card">
+                  <h4>Timer</h4>
+                  <label className="tick-row"><input type="checkbox" checked={!!prefs.chime} onChange={e => updatePrefs({ chime: e.target.checked })} /> Play a short chime when time ends</label>
+                </div>
+                <div className="set-card">
+                  <h4>Backup</h4><p>Download every sub module, topic, prompt and link as one file, or restore from a file. Restoring replaces what is here now.</p>
+                  <div className="form-row"><button className="btn small" type="button" onClick={exportBackup}>Download backup</button><button className="btn small" type="button" onClick={() => backupFileRef.current.click()}>Restore from file</button><input ref={backupFileRef} className="hidden" type="file" accept="application/json,.json" onChange={onBackupFile} /></div>
+                </div>
+              </section>
+            )}
           </div>
-        )}
-      </aside>
+        </div>
+      </div>
 
       <div className={'modal-backdrop' + (nameModal ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) setNameModal(null); }}>
         <form className="modal-box" role="dialog" aria-modal="true" aria-labelledby="nameModalTitle" onSubmit={submitNameModal}>
