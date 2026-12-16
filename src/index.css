@@ -653,3 +653,25 @@ html.dark { --timer-warn:#FBBF24; --timer-warn-soft:rgba(251,191,36,.12); }
 .topic-modal .form-row { justify-content:flex-end; margin-top:18px; }
 .outline-topic.editing { background:var(--button-brand-soft); }
 .topic-modal::before { border-radius:var(--radius-xl) var(--radius-xl) 0 0; }
+
+/* Rich prompt editor: a formatting bar joined to the top of the text box. */
+.rich { display:flex; flex-direction:column; min-height:0; }
+.rich-tools { flex:none; display:flex; flex-wrap:wrap; align-items:center; gap:2px; padding:6px 8px; border:1.5px solid var(--border-field); border-bottom:1px solid var(--border-color); border-radius:var(--radius-md) var(--radius-md) 0 0; background:var(--bg-card-hover); }
+.rich-tool { display:inline-grid; place-items:center; min-width:34px; height:34px; padding:0 8px; border:1px solid transparent; border-radius:var(--radius-sm); background:transparent; color:var(--text-secondary); font-size:15px; cursor:pointer; }
+.rich-tool b { font-weight:700 !important; }
+.rich-tool svg { width:17px; height:17px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+.rich-tool:hover:not(:disabled) { background:var(--bg-card); border-color:var(--border-color); color:var(--text-heading); }
+.rich-tool.on { background:var(--button-brand-soft); border-color:var(--button-brand-border); color:var(--text-heading); }
+.rich-tool:disabled { opacity:.35; cursor:default; }
+.rich-tool:focus-visible { outline:2px solid var(--accent-primary); outline-offset:1px; }
+.rich-sep { width:1px; height:22px; margin:0 6px; background:var(--border-color); }
+.rich-size { min-width:26px; text-align:center; font-size:12.5px; color:var(--text-muted); font-variant-numeric:tabular-nums; }
+.rich-editor { border-top:0; border-radius:0 0 var(--radius-md) var(--radius-md); overflow-y:auto; white-space:pre-wrap; overflow-wrap:anywhere; outline:none; }
+.rich-editor:empty::before { content:attr(data-placeholder); color:var(--text-muted); pointer-events:none; }
+.rich-editor[contenteditable="false"] { background:var(--bg-card-hover); }
+.rich-editor ul, .rich-editor ol { margin:.3em 0; padding-left:1.4em; white-space:normal; }
+/* The theme sets every weight to regular; bold inside a prompt must still read as bold. */
+.rich-editor b, .rich-editor strong { font-weight:700 !important; }
+.rich-editor span[style*="background"] { border-radius:3px; padding:0 2px; }
+@media (min-width:701px) { .prompt-main > .rich { flex:1; } .rich .rich-editor { flex:1; height:auto; min-height:120px; } }
+@media (max-width:700px) { .rich-editor { min-height:300px; } }

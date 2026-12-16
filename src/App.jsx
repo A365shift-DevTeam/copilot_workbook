@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { supabase } from './utils/supabase';
 import Timer from './Timer.jsx';
+import RichEditor, { toPlainText, toSafeHtml } from './RichEditor.jsx';
 
 const PREFS_KEY = 'ambot365_workshop_prefs';
 const WEBSITE_LOGO = 'https://ambot365.com/assets/AmBot%20365-Logo-DRLX41D4.png';
@@ -187,8 +188,8 @@ export default function App({ onSignOut }) {
 
   // ---- Prompt text: optimistic local update, debounced single-row save.
   function flushText(id) { const job = pendingText.current[id]; if (!job) return; clearTimeout(job.timer); delete pendingText.current[id]; return db(supabase.from('prompts').update({ text: job.text }).eq('id', id)); }
-  function onEditorChange(e) {
-    const text = e.target.value, id = currentTab.id;
+  function onEditorChange(text) {
+    const id = currentTab.id;
     setTopic(current.id, t => ({ ...t, tabs: t.tabs.map(x => (x.id === id ? { ...x, text } : x)) }));
     clearTimeout(pendingText.current[id]?.timer);
     pendingText.current[id] = { text, timer: setTimeout(() => flushText(id), 700) };
@@ -199,17 +200,21 @@ export default function App({ onSignOut }) {
   useEffect(() => { window.addEventListener('pagehide', flushAll); return () => window.removeEventListener('pagehide', flushAll); }, []);
 
   async function copyPrompt() {
-    const text = currentTab?.text || ''; if (!text) { notify('This prompt is empty.'); return; }
-    try { if (!navigator.clipboard?.writeText) throw new Error('no clipboard'); await navigator.clipboard.writeText(text); notify('Prompt copied.'); }
-    catch { const e = editorRef.current; e.focus(); e.select(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* unsupported */ } notify(ok ? 'Prompt copied.' : 'Selected your prompt. Press Ctrl+C to copy.'); }
+    const text = toPlainText(currentTab?.text || ''); if (!text.trim()) { notify('This prompt is empty.'); return; }
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
+      // Plain text for Copilot; apps that accept formatting (Word, Outlook) also get the bold and highlights.
+      if (window.ClipboardItem && navigator.clipboard.write) await navigator.clipboard.write([new ClipboardItem({ 'text/plain': new Blob([text], { type: 'text/plain' }), 'text/html': new Blob([toSafeHtml(currentTab.text)], { type: 'text/html' }) })]);
+      else await navigator.clipboard.writeText(text);
+      notify('Prompt copied.');
+    } catch { const e = editorRef.current; e.selectAll(); let ok = false; try { ok = document.execCommand('copy'); } catch { /* unsupported */ } notify(ok ? 'Prompt copied.' : 'Selected your prompt. Press Ctrl+C to copy.'); }
   }
   async function pastePrompt() {
     const editor = editorRef.current;
     try {
       if (!navigator.clipboard?.readText) throw new Error('no clipboard');
       const pasted = await navigator.clipboard.readText(); if (!pasted) { notify('Nothing to paste.'); return; }
-      editor.setRangeText(pasted, editor.selectionStart, editor.selectionEnd, 'end');
-      onEditorChange({ target: editor }); editor.focus(); notify('Text pasted.');
+      editor.insertText(pasted); notify('Text pasted.');
     } catch { editor.focus(); notify('Press Ctrl+V to paste (clipboard permission is unavailable).'); }
   }
 
@@ -542,15 +547,15 @@ export default function App({ onSignOut }) {
                   </div>
                 </div>
                 <div className="prompt-main">
-                  <div className="prompt-toolbar"><h3 className="prompt-title" title={tabNameShown}>Prompt {tabIndex + 1} <span>of {current.tabs.length}</span></h3><div className="prompt-controls">
+                  <div className="prompt-toolbar"><h3 className="prompt-title" title={tabNameShown}>{prefs.practiceMode ? modeNames.practice : modeNames.workshop} {tabIndex + 1} <span>of {current.tabs.length}</span></h3><div className="prompt-controls">
                     <button className="btn small tool-btn" type="button" title="Rename prompt" aria-label="Rename prompt" onClick={() => openNameModal('rename')} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z" /><path d="m13 6 5 5" /></svg></button>
                     <button className="btn small tool-btn danger" type="button" title="Delete prompt" aria-label="Delete prompt" disabled={current.tabs.length <= 1} onClick={deleteTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg></button>
                     <button className="btn small tool-btn" type="button" title="Paste prompt" aria-label="Paste prompt" onClick={pastePrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4" /><rect x="9" y="2" width="6" height="4" rx="1" /><path d="M8 11h8M8 15h6" /></svg></button>
                     <button className="btn primary copy-btn" type="button" onClick={copyPrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H3v13h5" /></svg>Copy prompt</button>
                   </div></div>
-                  <textarea ref={editorRef} className="editor" spellCheck aria-label="Editable prompt" placeholder="Type or paste your exercise prompt here..." value={currentTab?.text || ''} onChange={onEditorChange} onBlur={() => currentTab && flushText(currentTab.id)} disabled={!currentTab} />
+                  <RichEditor key={currentTab?.id || 'none'} ref={editorRef} value={currentTab?.text || ''} onChange={onEditorChange} onBlur={() => currentTab && flushText(currentTab.id)} disabled={!currentTab} fontSize={prefs.editorSize || 18} onFontSize={size => updatePrefs({ editorSize: size })} />
                   <div className="editor-foot">
-                    <span className="saved">Saved automatically</span><span className="word-count">{countWords(currentTab?.text || '')} words</span>
+                    <span className="saved">Saved automatically</span><span className="word-count">{countWords(toPlainText(currentTab?.text || ''))} words</span>
                     <div className="step-nav">
                       <button className="btn small" type="button" disabled={tabIndex <= 0} onClick={() => selectTab(current.id, current.tabs[tabIndex - 1].id)}>‹ Previous</button>
                       <button className="btn small" type="button" disabled={tabIndex < 0 || tabIndex >= current.tabs.length - 1} onClick={() => selectTab(current.id, current.tabs[tabIndex + 1].id)}>Next prompt ›</button>
