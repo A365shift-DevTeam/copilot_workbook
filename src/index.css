@@ -437,8 +437,8 @@ html.dark { --timer-warn:#FBBF24; --timer-warn-soft:rgba(251,191,36,.12); }
 .set-note { margin:0 0 14px; padding:10px 12px; border:1px solid var(--alert-warning-border); background:var(--alert-warning-bg); color:var(--alert-warning-text); border-radius:var(--radius-sm); font-size:13px; }
 
 /* Field labels read as sentences inside settings, not shouted. */
-.settings .field-label { margin:12px 0 5px; font-size:12.5px; font-weight:var(--weight-semibold); letter-spacing:0; text-transform:none; color:var(--text-secondary); }
-.settings .form-field { font-size:14px; padding:8px 12px; }
+.settings .field-label, .topic-modal .field-label { margin:12px 0 5px; font-size:12.5px; font-weight:var(--weight-semibold); letter-spacing:0; text-transform:none; color:var(--text-secondary); }
+.settings .form-field, .topic-modal .form-field { font-size:14px; padding:8px 12px; }
 
 .icon-action { flex:none; display:inline-grid; place-items:center; width:30px; height:30px; padding:0; border:1px solid transparent; border-radius:var(--radius-sm); background:transparent; color:var(--text-secondary); cursor:pointer; }
 .icon-action svg { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
@@ -625,3 +625,31 @@ html.dark { --timer-warn:#FBBF24; --timer-warn-soft:rgba(251,191,36,.12); }
 
 /* Selected prompt tab uses the brand green gradient. */
 .tabs-shell .prompt-tab.active, .tabs-shell .prompt-tab.active:hover { background:var(--button-gradient); border-color:transparent; color:#fff; box-shadow:var(--button-brand-shadow); }
+.rail-letter { display:grid; place-items:center; width:26px; height:26px; border-radius:var(--radius-sm); background:var(--button-brand-soft); color:var(--button-brand); font-size:13px; }
+
+/* Selected sidebar topic uses the brand green gradient, like the selected prompt tab. */
+.sidebar .topic.active, .sidebar .topic.active:hover { background:var(--button-gradient); color:#fff; box-shadow:var(--button-brand-shadow); }
+.sidebar .topic.active .topic-prompts { background:rgba(255,255,255,.25); color:#fff; }
+.rail-topic.active { background:var(--button-gradient); border-color:transparent; box-shadow:var(--button-brand-shadow); }
+.rail-topic.active .rail-letter { background:rgba(255,255,255,.25); color:#fff; }
+
+/* Icon dropdown: each choice shows its icon beside its name. */
+.icon-select { position:relative; }
+.icon-select-button { display:flex; align-items:center; gap:10px; width:100%; text-align:left; cursor:pointer; }
+.icon-select-button::after { content:""; flex:none; width:7px; height:7px; margin:0 4px 3px auto; border-right:1.5px solid var(--text-secondary); border-bottom:1.5px solid var(--text-secondary); transform:rotate(45deg); }
+.icon-select-label { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.icon-select .appicon { flex:none; width:22px; height:22px; }
+.icon-select .icon-none { display:inline-block; border:1.5px dashed var(--border-field); border-radius:6px; }
+.icon-select-list { position:absolute; z-index:5; left:0; right:0; top:calc(100% + 4px); max-height:280px; overflow-y:auto; margin:0; padding:4px; list-style:none; background:var(--bg-card); border:1px solid var(--border-color); border-radius:var(--radius-control); box-shadow:var(--shadow-dropdown); }
+.icon-select-list li { display:flex; align-items:center; gap:10px; padding:8px 10px; border-radius:var(--radius-sm); font-size:14px; cursor:pointer; }
+.icon-select-list li:hover, .icon-select-list li:focus { outline:none; background:var(--bg-card-hover); }
+.icon-select-list li:focus-visible { box-shadow:inset 0 0 0 2px var(--accent-primary); }
+.icon-select-list li[aria-selected="true"] { background:var(--button-brand-soft); color:var(--text-heading); }
+
+/* Topic popup: the add/edit form sits in its own window above Settings. */
+.topic-modal { width:min(520px, 100%); overflow:visible; }
+.topic-modal .topic-editor { margin:0; padding:0; border:0; box-shadow:none; background:transparent; }
+.topic-modal .topic-editor > .field-label:first-child { margin-top:0; }
+.topic-modal .form-row { justify-content:flex-end; margin-top:18px; }
+.outline-topic.editing { background:var(--button-brand-soft); }
+.topic-modal::before { border-radius:var(--radius-xl) var(--radius-xl) 0 0; }

@@ -17,7 +17,7 @@ wb.SheetNames.forEach((sheet, position) => {
   const meta = Object.fromEntries(rows.slice(0, 4).map(([k, v]) => [k, String(v).trim()]));
   const id = meta['Topic ID'];
   if (!id || rows[5]?.[0] !== 'Prompt name') throw new Error(`Sheet "${sheet}" does not match the Ambot365 template`);
-  topics.push({ id, name: meta['Ambot365 Topic'], icon: meta['Built-in icon'] || 'generic', day: meta.Day === 'Day 2' ? 'day2' : 'day1', position });
+  topics.push({ id, name: meta['Ambot365 Topic'], icon: id.startsWith('__ambot_practice__') ? 'none' : meta['Built-in icon'] || 'generic', day: meta.Day === 'Day 2' ? 'day2' : 'day1', position });
   rows.slice(6).filter(r => r[0] || r[1]).forEach(([name, text, pid, ...overflow], i) => {
     // Template note: long text continues across columns after the ID column.
     prompts.push({ id: String(pid || `${id}-${i + 1}`), topic_id: id, name: String(name).slice(0, 65), text: String(text) + overflow.join(''), position: i });

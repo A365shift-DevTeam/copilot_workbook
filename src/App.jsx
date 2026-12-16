@@ -7,12 +7,14 @@ const WEBSITE_LOGO = 'https://ambot365.com/assets/AmBot%20365-Logo-DRLX41D4.png'
 const INCLUDED_LOGO = '/logo.png';
 // Used until the days table exists (run supabase/schema.sql), and as the starting list.
 const DEFAULT_DAYS = [{ id: 'day1', name: 'Day 1', position: 0 }, { id: 'day2', name: 'Day 2', position: 1 }];
-const ICONS = [['copilot', 'Microsoft 365 Copilot'], ['m365', 'Microsoft 365'], ['word', 'Word'], ['excel', 'Excel'], ['powerpoint', 'PowerPoint'], ['outlook', 'Outlook'], ['teams', 'Teams'], ['onenote', 'OneNote / Notebook'], ['sharepoint', 'SharePoint'], ['onedrive', 'OneDrive'], ['loop', 'Loop'], ['forms', 'Forms'], ['powerbi', 'Power BI'], ['image', 'Image generation']];
+const ICONS = [['none', 'No icon'], ['copilot', 'Microsoft 365 Copilot'], ['m365', 'Microsoft 365'], ['word', 'Word'], ['excel', 'Excel'], ['powerpoint', 'PowerPoint'], ['outlook', 'Outlook'], ['teams', 'Teams'], ['onenote', 'OneNote / Notebook'], ['sharepoint', 'SharePoint'], ['onedrive', 'OneDrive'], ['loop', 'Loop'], ['forms', 'Forms'], ['powerbi', 'Power BI'], ['image', 'Image generation']];
 // Icon names saved before the official logos map onto them.
 const ICON_ALIASES = { skills: 'copilot', note: 'onenote', generic: 'm365' };
 // Practice topics are marked by this ID prefix (same as the Excel template's Topic ID column).
 const PRACTICE_PREFIX = '__ambot_practice__';
 const isPractice = t => t.id.startsWith(PRACTICE_PREFIX);
+// A topic shows the icon chosen for it; "No icon" with nothing uploaded shows nothing.
+const showIcon = t => t.icon !== 'none' || !!safeIconData(t.iconData);
 const SETTINGS_TABS = [
   ['content', 'Course content', 'Titles and topics', 'M4 5h16M4 12h16M4 19h10'],
   ['links', 'Quick links', 'Websites in the Links menu', 'M10 14a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 10a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
@@ -73,6 +75,45 @@ function AppIcon({ icon, iconData }) {
   const value = ICON_ALIASES[icon] || (iconNames.has(icon) ? icon : 'm365');
   if (value === 'image') return <span className="appicon image" aria-hidden="true">{imgSVG}</span>;
   return <span className="appicon product" aria-hidden="true"><img src={`/icons/${value}.svg`} alt="" /></span>;
+}
+
+// A native <select> cannot show pictures, so this is a small listbox that shows each icon beside its name.
+function IconSelect({ id, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(), buttonRef = useRef(), listRef = useRef();
+  const index = Math.max(0, ICONS.findIndex(([v]) => v === value));
+  const iconOf = v => (v === 'none' ? <span className="appicon icon-none" aria-hidden="true" /> : <AppIcon icon={v} />);
+  useEffect(() => {
+    if (!open) return;
+    listRef.current?.children[index]?.focus();
+    const close = e => { if (!wrapRef.current?.contains(e.target)) setOpen(false); };
+    document.addEventListener('pointerdown', close); return () => document.removeEventListener('pointerdown', close);
+  }, [open]);
+  const pick = v => { onChange(v); setOpen(false); buttonRef.current?.focus(); };
+  function onListKey(e) {
+    const items = [...listRef.current.children], at = items.indexOf(document.activeElement);
+    const move = n => { e.preventDefault(); items[Math.min(items.length - 1, Math.max(0, n))]?.focus(); };
+    if (e.key === 'ArrowDown') move(at + 1);
+    else if (e.key === 'ArrowUp') move(at - 1);
+    else if (e.key === 'Home') move(0);
+    else if (e.key === 'End') move(items.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (at >= 0) pick(ICONS[at][0]); }
+    // Esc closes only this list, not the Settings window behind it.
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); setOpen(false); buttonRef.current?.focus(); }
+    else if (e.key === 'Tab') setOpen(false);
+  }
+  return (
+    <div className="icon-select" ref={wrapRef}>
+      <button ref={buttonRef} id={id} type="button" className="form-field icon-select-button" aria-haspopup="listbox" aria-expanded={open} onClick={() => setOpen(o => !o)} onKeyDown={e => { if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setOpen(true); } }}>
+        {iconOf(ICONS[index][0])}<span className="icon-select-label">{ICONS[index][1]}</span>
+      </button>
+      {open && (
+        <ul ref={listRef} className="icon-select-list" role="listbox" aria-labelledby={id} onKeyDown={onListKey}>
+          {ICONS.map(([v, label]) => <li key={v} role="option" tabIndex={-1} aria-selected={v === value} onClick={() => pick(v)}>{iconOf(v)}<span>{label}</span></li>)}
+        </ul>
+      )}
+    </div>
+  );
 }
 
 export default function App({ onSignOut }) {
@@ -208,7 +249,7 @@ export default function App({ onSignOut }) {
     if (await db(supabase.from('topics').upsert(changed.map(topicRow)))) notify(t.name + ' moved ' + (delta < 0 ? 'up.' : 'down.'));
   }
   function editTopic(id) { const t = topics.find(x => x.id === id); if (!t) return; setSettingsTab('content'); iconUploadVersion.current++; setTopicForm({ editingId: id, adding: null, name: t.name, day: t.day, icon: t.icon, iconData: t.iconData || '' }); }
-  function startAddTopic(day) { iconUploadVersion.current++; setTopicForm({ editingId: null, adding: day, name: '', day, icon: 'copilot', iconData: '' }); }
+  function startAddTopic(day) { iconUploadVersion.current++; setTopicForm({ editingId: null, adding: day, name: '', day, icon: prefs.practiceMode ? 'none' : 'copilot', iconData: '' }); }
   function clearTopicEdit() { iconUploadVersion.current++; setTopicForm({ editingId: null, adding: null, name: '', day: current?.day || days[0]?.id || 'day1', icon: 'copilot', iconData: '' }); }
 
   // ---- Workshop days (Day 1, Day 2, or any title)
@@ -360,13 +401,14 @@ export default function App({ onSignOut }) {
   }
   useEffect(() => { const f = () => setIsFullscreen(!!document.fullscreenElement); document.addEventListener('fullscreenchange', f); return () => document.removeEventListener('fullscreenchange', f); }, []);
   const timeModalOpen = useRef(false), closeTimeModal = useRef(() => {});
+  const topicEditorOpen = !!(topicForm.editingId || topicForm.adding);
   useEffect(() => {
     const onKey = e => {
       if (e.key !== 'Escape') return;
-      if (linksOpen) setLinksOpen(false); else if (nameModal) setNameModal(null); else if (timeModalOpen.current) closeTimeModal.current(); else if (settingsOpen) closeSettings();
+      if (linksOpen) setLinksOpen(false); else if (nameModal) setNameModal(null); else if (timeModalOpen.current) closeTimeModal.current(); else if (topicEditorOpen) clearTopicEdit(); else if (settingsOpen) closeSettings();
     };
     document.addEventListener('keydown', onKey); return () => document.removeEventListener('keydown', onKey);
-  }, [linksOpen, nameModal, settingsOpen]);
+  }, [linksOpen, nameModal, settingsOpen, topicEditorOpen]);
 
   const topicEditor = (
     <form className="topic-editor" onSubmit={submitTopic}>
@@ -374,14 +416,14 @@ export default function App({ onSignOut }) {
       <input ref={topicNameRef} autoFocus className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
       <div className="field-pair">
         <div><label className="field-label" htmlFor="topicDaySelect">Title</label><select className="form-field" id="topicDaySelect" value={topicForm.day} onChange={e => setTopicForm(f => ({ ...f, day: e.target.value }))}>{days.map(d => <option key={d.id} value={d.id}>{d.name}</option>)}</select></div>
-        <div><label className="field-label" htmlFor="topicIconSelect">Icon</label><select className="form-field" id="topicIconSelect" value={topicForm.icon} onChange={e => setTopicForm(f => ({ ...f, icon: e.target.value }))}>{ICONS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></div>
+        <div><label className="field-label" htmlFor="topicIconSelect">Icon</label><IconSelect id="topicIconSelect" value={topicForm.icon} onChange={icon => setTopicForm(f => ({ ...f, icon }))} /></div>
       </div>
       <div className="topic-icon-tools">
-        <div className="topic-icon-preview" aria-label="Icon preview"><AppIcon icon={topicForm.icon} iconData={topicForm.iconData} /></div>
+        <div className="topic-icon-preview" aria-label="Icon preview">{showIcon(topicForm) && <AppIcon icon={topicForm.icon} iconData={topicForm.iconData} />}</div>
         <button className="btn small" type="button" onClick={() => iconFileRef.current.click()}>Upload own icon</button>
         {topicForm.iconData && <button className="btn small" type="button" onClick={() => { iconUploadVersion.current++; setTopicForm(f => ({ ...f, iconData: '' })); }}>Use built-in icon</button>}
       </div>
-      <div className="form-row"><button className="btn primary small" type="submit">{topicForm.editingId ? 'Save topic' : 'Add topic'}</button><button className="btn small" type="button" onClick={clearTopicEdit}>Cancel</button></div>
+      <div className="form-row"><button className="btn" type="button" onClick={clearTopicEdit}>Cancel</button><button className="btn primary" type="submit">{topicForm.editingId ? 'Save topic' : 'Add topic'}</button></div>
     </form>
   );
   // Drag the prompt tab row sideways with the mouse; touch and trackpads scroll natively.
@@ -438,7 +480,7 @@ export default function App({ onSignOut }) {
                   if (!members.length) return null;
                   return (
                     <div key={day.id} className="rail-day" role="group" aria-label={day.name}>
-                      {members.map(t => <button key={t.id} type="button" className={'rail-topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} title={day.name + ': ' + t.name} aria-label={t.name} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /></button>)}
+                      {members.map(t => <button key={t.id} type="button" className={'rail-topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} title={day.name + ': ' + t.name} aria-label={t.name} onClick={() => selectTopic(t.id)}>{showIcon(t) ? <AppIcon icon={t.icon} iconData={t.iconData} /> : <span className="rail-letter" aria-hidden="true">{t.name.replace(/^practice\s+/i, '').charAt(0).toUpperCase()}</span>}</button>)}
                     </div>
                   );
                 })}
@@ -468,7 +510,7 @@ export default function App({ onSignOut }) {
                       <div className="day-topics">
                         {members.map((t, index) => (
                           <span key={t.id} style={{ display: 'contents' }}>
-                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /><span className="topic-name">{t.name}</span><span className="topic-prompts" title={t.tabs.length + (t.tabs.length === 1 ? ' prompt' : ' prompts')} aria-label={t.tabs.length + ' prompts'}>{t.tabs.length}</span></button>
+                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}>{showIcon(t) && <AppIcon icon={t.icon} iconData={t.iconData} />}<span className="topic-name">{t.name}</span><span className="topic-prompts" title={t.tabs.length + (t.tabs.length === 1 ? ' prompt' : ' prompts')} aria-label={t.tabs.length + ' prompts'}>{t.tabs.length}</span></button>
                             {!searching && day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
                           </span>
                         ))}
@@ -492,7 +534,7 @@ export default function App({ onSignOut }) {
               <>
                 <div className="editor-header">
                   <div className="editor-headline">
-                    <div className="editor-where"><span className="editor-module">{days.find(d => d.id === dayOf(current))?.name}</span><h2><AppIcon icon={current.icon} iconData={current.iconData} />{current.name}</h2></div>
+                    <div className="editor-where"><span className="editor-module">{days.find(d => d.id === dayOf(current))?.name}</span><h2>{showIcon(current) && <AppIcon icon={current.icon} iconData={current.iconData} />}{current.name}</h2></div>
                   </div>
                   <div className="tabs-shell" role="tablist" aria-label="Prompt tabs" onPointerDown={onTabsPointerDown} onPointerMove={onTabsPointerMove} onPointerUp={onTabsPointerUp} onPointerCancel={onTabsPointerUp} onClickCapture={onTabsClickCapture}>
                     {current.tabs.map(x => <button key={x.id} type="button" className={'prompt-tab' + (x.id === currentTab?.id ? ' active' : '')} role="tab" aria-selected={x.id === currentTab?.id} title="Click to select; double-click to rename" onClick={() => selectTab(current.id, x.id)} onDoubleClick={() => openNameModal('rename')}>{x.name}</button>)}
@@ -571,9 +613,9 @@ export default function App({ onSignOut }) {
                           </div>
                         )}
                         <ul className="outline-topics">
-                          {members.map((t, index) => topicForm.editingId === t.id ? <li key={t.id}>{topicEditor}</li> : (
-                            <li key={t.id} className="outline-topic">
-                              <AppIcon icon={t.icon} iconData={t.iconData} /><span className="outline-topic-name" title={t.name}>{t.name}</span>
+                          {members.map((t, index) => (
+                            <li key={t.id} className={'outline-topic' + (topicForm.editingId === t.id ? ' editing' : '')}>
+                              {showIcon(t) && <AppIcon icon={t.icon} iconData={t.iconData} />}<span className="outline-topic-name" title={t.name}>{t.name}</span>
                               <div className="row-actions">
                                 <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' up'} title="Move up" disabled={index === 0} onClick={() => moveTopic(t.id, -1)}>{upSVG}</button>
                                 <button type="button" className="icon-action" aria-label={'Move ' + t.name + ' down'} title="Move down" disabled={index === members.length - 1} onClick={() => moveTopic(t.id, 1)}>{downSVG}</button>
@@ -582,7 +624,7 @@ export default function App({ onSignOut }) {
                               </div>
                             </li>
                           ))}
-                          <li>{topicForm.adding === day.id ? topicEditor : <button type="button" className="outline-add" onClick={() => startAddTopic(day.id)}>+ Add topic</button>}</li>
+                          <li><button type="button" className="outline-add" onClick={() => startAddTopic(day.id)}>+ Add topic</button></li>
                         </ul>
                       </li>
                     );
@@ -668,6 +710,15 @@ export default function App({ onSignOut }) {
         </div>
       </div>
 
+      <div className={'modal-backdrop' + (topicEditorOpen ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) clearTopicEdit(); }}>
+        {topicEditorOpen && (
+          <div className="modal-box topic-modal" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle">
+            <h2 id="topicModalTitle">{topicForm.editingId ? 'Edit topic' : 'Add a topic'}</h2>
+            <p>{topicForm.editingId ? 'Change the name, title or icon. Prompts stay as they are.' : 'Adds the topic to ' + (prefs.practiceMode ? modeNames.practice : modeNames.workshop) + '.'}</p>
+            {topicEditor}
+          </div>
+        )}
+      </div>
       <div className={'modal-backdrop' + (nameModal ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) setNameModal(null); }}>
         <form className="modal-box" role="dialog" aria-modal="true" aria-labelledby="nameModalTitle" onSubmit={submitNameModal}>
           <h2 id="nameModalTitle">{nameModal === 'rename' ? 'Rename prompt tab' : 'Add prompt tab'}</h2>
