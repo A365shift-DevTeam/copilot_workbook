@@ -56,6 +56,8 @@ function loadPrefs() {
 }
 
 const imgSVG = <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m4 17 5-5 3.3 3.2 2.6-2.6L21 19" /></svg>;
+const panelSVG = <svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2.5" /><path d="M9 4v16" /></svg>;
+const gearSVG = <svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>;
 function AppIcon({ icon, iconData }) {
   const uploaded = safeIconData(iconData);
   if (uploaded) return <span className="appicon custom" aria-hidden="true"><img src={uploaded} alt="" /></span>;
@@ -91,6 +93,14 @@ export default function App({ onSignOut }) {
   // Every write goes through here so a failed save is never silent.
   const db = async query => { const { error } = await query; if (error) { notify('Not saved to database: ' + error.message); return false; } return true; };
   const updatePrefs = patch => setPrefs(p => ({ ...p, ...patch }));
+  const modeNames = { workshop: prefs.modeNames?.workshop || 'Workshop', practice: prefs.modeNames?.practice || 'Practice' };
+  const [modeForm, setModeForm] = useState(modeNames);
+  function submitModeNames(e) {
+    e.preventDefault();
+    const workshop = modeForm.workshop.trim().slice(0, 30), practice = modeForm.practice.trim().slice(0, 30);
+    if (!workshop || !practice) { notify('Both modes need a name.'); return; }
+    updatePrefs({ modeNames: { workshop, practice } }); setModeForm({ workshop, practice }); notify('Mode names saved.');
+  }
 
   useEffect(() => { try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)); } catch { /* prefs are a convenience only */ } }, [prefs]);
 
@@ -112,6 +122,7 @@ export default function App({ onSignOut }) {
   }
   useEffect(() => { loadAll(); }, []);
 
+  const railMode = !!prefs.sidebarCollapsed;
   const visibleTopics = topics.filter(t => isPractice(t) === !!prefs.practiceMode);
   // A topic whose day was removed outside the app is shown under the first day.
   const dayOf = t => (days.some(d => d.id === t.day) ? t.day : days[0].id);
@@ -209,7 +220,7 @@ export default function App({ onSignOut }) {
   async function deleteDay(id) {
     if (needDaysTable()) return;
     const d = days.find(x => x.id === id); if (!d || days.length <= 1) return;
-    if (topics.some(t => t.day === id)) { notify('Move or delete the topics in "' + d.name + '" first (Workshop and Practice).'); return; }
+    if (topics.some(t => t.day === id)) { notify('Move or delete the topics in "' + d.name + '" first (' + modeNames.workshop + ' and ' + modeNames.practice + ').'); return; }
     if (!confirm('Delete the day "' + d.name + '"?')) return;
     setDays(ds => ds.filter(x => x.id !== id)); if (dayForm.editingId === id) clearDayEdit();
     if (topicForm.day === id) setTopicForm(f => ({ ...f, day: days.find(x => x.id !== id).id }));
@@ -359,45 +370,64 @@ export default function App({ onSignOut }) {
               {links.map(item => <a key={item.id} href={item.url} target="_blank" rel="noopener noreferrer" role="menuitem" onClick={() => setLinksOpen(false)}><span>{item.name}</span><span aria-hidden="true">↗</span></a>)}
             </div>
           </div>
+          <Timer chime={prefs.chime} notify={notify} modalOpenRef={timeModalOpen} closeModalRef={closeTimeModal} />
           <button className="btn icon-btn" type="button" title="Open Settings" aria-label="Open settings" onClick={openSettings}><svg className="svgicon" viewBox="0 0 24 24"><path d="M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7Z" /><path d="M19.4 15.3c.1-.5.2-1 .2-1.5s-.1-1-.2-1.5l2-1.5-2-3.5-2.4.9a7.6 7.6 0 0 0-2.6-1.5L14 4h-4l-.4 2.7A7.6 7.6 0 0 0 7 8.2l-2.4-.9-2 3.5 2 1.5c-.1.5-.2 1-.2 1.5s.1 1 .2 1.5l-2 1.5 2 3.5 2.4-.9a7.6 7.6 0 0 0 2.6 1.5L10 22h4l.4-2.7a7.6 7.6 0 0 0 2.6-1.5l2.4.9 2-3.5-2-1.5Z" /></svg> Settings</button>
           <button className="btn icon-btn" type="button" title="Toggle fullscreen" onClick={toggleFullscreen}><svg className="svgicon" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3M16 3h3a2 2 0 0 1 2 2v3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3" /></svg><span>{isFullscreen ? 'Exit fullscreen' : 'Fullscreen'}</span></button>
           <button className="btn icon-btn" type="button" title="Sign out" onClick={signOut}><svg className="svgicon" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" /></svg><span>Sign out</span></button>
         </div>
       </header>
       <main>
-        <section className="hero"><Timer chime={prefs.chime} notify={notify} modalOpenRef={timeModalOpen} closeModalRef={closeTimeModal} /></section>
-        <section className="workspace" aria-label="Workshop exercises">
-          <aside className="sidebar">
-            <div className="ds-segmented mode-switch" role="group" aria-label="Mode">
-              <button type="button" className={'ds-segment' + (!prefs.practiceMode ? ' active' : '')} aria-pressed={!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: false })}>Workshop</button>
-              <button type="button" className={'ds-segment' + (prefs.practiceMode ? ' active' : '')} aria-pressed={!!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: true })}>Practice</button>
+        <section className={'workspace' + (railMode ? ' has-rail' : '')} aria-label="Workshop exercises">
+          <aside className={'sidebar' + (railMode ? ' is-rail' : '')} aria-label="Topics">
+            <div className="side-top">
+              <button type="button" className="side-toggle" onClick={() => updatePrefs({ sidebarCollapsed: !prefs.sidebarCollapsed })} aria-expanded={!railMode} aria-label={railMode ? 'Open topic list' : 'Close topic list'} title={railMode ? 'Open topic list' : 'Close topic list'}>{panelSVG}</button>
+              {!railMode && (
+                <div className="ds-segmented mode-switch" role="group" aria-label="Mode">
+                  <button type="button" className={'ds-segment' + (!prefs.practiceMode ? ' active' : '')} aria-pressed={!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: false })}>{modeNames.workshop}</button>
+                  <button type="button" className={'ds-segment' + (prefs.practiceMode ? ' active' : '')} aria-pressed={!!prefs.practiceMode} onClick={() => updatePrefs({ practiceMode: true })}>{modeNames.practice}</button>
+                </div>
+              )}
             </div>
-            <h2 className="side-label">{prefs.practiceMode ? 'Practice topics' : 'Topics'}</h2><p className="side-hint">Choose a day. Manage topics in Settings.</p>
-            <div className="topics" aria-label="Webinar topics by day">
-              {days.map(day => {
-                const members = visibleTopics.filter(t => dayOf(t) === day.id);
-                return (
-                  <details key={day.id} className="day-group" data-day={day.id} open={!prefs.collapsedDays[day.id]} onToggle={e => { const collapsed = !e.currentTarget.open; if (prefs.collapsedDays[day.id] !== collapsed) updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day.id]: collapsed } }); }}>
-                    <summary>{day.name}<span className="day-count">{members.length} topics</span></summary>
-                    <div className="day-topics">
-                      {members.map((t, index) => (
-                        <span key={t.id} style={{ display: 'contents' }}>
-                          <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /><span>{t.name}</span></button>
-                          {day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
-                        </span>
-                      ))}
-                      {!members.length && <div className="empty-day">{loading ? 'Loading…' : 'Add topics in Settings.'}</div>}
+            {railMode ? (
+              <nav className="rail-topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics'}>
+                {days.map(day => {
+                  const members = visibleTopics.filter(t => dayOf(t) === day.id);
+                  if (!members.length) return null;
+                  return (
+                    <div key={day.id} className="rail-day" role="group" aria-label={day.name}>
+                      {members.map(t => <button key={t.id} type="button" className={'rail-topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} title={day.name + ': ' + t.name} aria-label={t.name} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /></button>)}
                     </div>
-                  </details>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </nav>
+            ) : (
+              <div className="topics" aria-label={(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics by day'}>
+                {days.map(day => {
+                  const members = visibleTopics.filter(t => dayOf(t) === day.id);
+                  return (
+                    <details key={day.id} className="day-group" data-day={day.id} open={!prefs.collapsedDays[day.id]} onToggle={e => { const collapsed = !e.currentTarget.open; if (prefs.collapsedDays[day.id] !== collapsed) updatePrefs({ collapsedDays: { ...prefs.collapsedDays, [day.id]: collapsed } }); }}>
+                      <summary><span className="day-chevron" aria-hidden="true" /><span className="day-name">{day.name}</span><span className="day-count" aria-label={members.length + ' topics'}>{members.length}</span></summary>
+                      <div className="day-topics">
+                        {members.map((t, index) => (
+                          <span key={t.id} style={{ display: 'contents' }}>
+                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}><AppIcon icon={t.icon} iconData={t.iconData} /><span>{t.name}</span></button>
+                            {day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
+                          </span>
+                        ))}
+                        {!members.length && <div className="empty-day">{loading ? 'Loading…' : 'No topics yet'}</div>}
+                      </div>
+                    </details>
+                  );
+                })}
+              </div>
+            )}
+            <button type="button" className="side-manage" onClick={() => { setSettingsTab('topics'); openSettings(); }} title="Manage topics and days" aria-label="Manage topics and days">{gearSVG}{!railMode && <span>Manage topics</span>}</button>
           </aside>
           <article className="editor-card">
             {loadError ? (
               <div className="prompt-main"><h3 className="prompt-title">Could not load from Supabase</h3><p>{loadError}</p><p>Run <code>supabase/schema.sql</code> in the Supabase SQL Editor, then <code>npm run seed</code>.</p><button className="btn" type="button" onClick={loadAll}>Retry</button></div>
             ) : !current ? (
-              <div className="prompt-main"><p>{loading ? 'Loading workshop…' : (prefs.practiceMode ? 'No practice topics yet. Add one in Settings.' : 'No topics yet. Run npm run seed or add a topic in Settings.')}</p></div>
+              <div className="prompt-main"><p>{loading ? 'Loading workshop…' : (prefs.practiceMode ? 'No ' + modeNames.practice + ' topics yet. Add one in Settings.' : 'No topics yet. Run npm run seed or add a topic in Settings.')}</p></div>
             ) : (
               <>
                 <div className="editor-header">
@@ -432,6 +462,15 @@ export default function App({ onSignOut }) {
 
         {settingsTab === 'topics' && (
           <div role="tabpanel">
+            <form className="settings-card" onSubmit={submitModeNames}>
+              <h3>Mode names</h3>
+              <p className="settings-subtitle">The two buttons at the top of the topic list. Saved in this browser.</p>
+              <div className="mode-name-fields">
+                <div><label className="field-label" htmlFor="modeWorkshopInput">First mode</label><input className="form-field" id="modeWorkshopInput" type="text" maxLength={30} required value={modeForm.workshop} onChange={e => setModeForm(f => ({ ...f, workshop: e.target.value }))} /></div>
+                <div><label className="field-label" htmlFor="modePracticeInput">Second mode</label><input className="form-field" id="modePracticeInput" type="text" maxLength={30} required value={modeForm.practice} onChange={e => setModeForm(f => ({ ...f, practice: e.target.value }))} /></div>
+              </div>
+              <div className="form-row"><button className="btn primary small" type="submit">Save names</button></div>
+            </form>
             <form className="settings-card" onSubmit={submitDay}>
               <h3>Workshop days</h3>
               <p className="settings-subtitle">Rename Day 1 / Day 2, or add another day with any title.</p>
@@ -451,7 +490,7 @@ export default function App({ onSignOut }) {
               <div className="form-row"><button className="btn primary small" type="submit">{dayForm.editingId ? 'Save name' : 'Add day'}</button><button className={'btn small' + (dayForm.editingId ? '' : ' hidden')} type="button" onClick={clearDayEdit}>Cancel</button></div>
             </form>
             <form className="settings-card" onSubmit={submitTopic}>
-              <h3>{topicForm.editingId ? 'Edit topic' : prefs.practiceMode ? 'Add a practice topic' : 'Add a workshop topic'}</h3>
+              <h3>{topicForm.editingId ? 'Edit topic' : 'Add a topic to ' + (prefs.practiceMode ? modeNames.practice : modeNames.workshop)}</h3>
               <label className="field-label" htmlFor="topicNameInput">Topic name</label>
               <input ref={topicNameRef} className="form-field" id="topicNameInput" type="text" maxLength={45} placeholder="e.g. Copilot Notebook" required value={topicForm.name} onChange={e => setTopicForm(f => ({ ...f, name: e.target.value }))} />
               <label className="field-label" htmlFor="topicDaySelect">Workshop day</label>
@@ -467,7 +506,7 @@ export default function App({ onSignOut }) {
               <p className="smallnote upload-note">PNG, JPG, WebP, GIF or SVG, up to 5 MB. Images fit inside a square without cropping.</p>
               <div className="form-row"><button className="btn primary" type="submit">{topicForm.editingId ? 'Save changes' : 'Add topic'}</button><button className={'btn' + (topicForm.editingId ? '' : ' hidden')} type="button" onClick={clearTopicEdit}>Cancel</button></div>
             </form>
-            <h3 className="settings-heading">{prefs.practiceMode ? 'Practice topics' : 'Workshop topics'}</h3><p className="settings-subtitle">Use ↑ and ↓ to reorder within a day. Edit loads the topic into the form above.</p>
+            <h3 className="settings-heading">{(prefs.practiceMode ? modeNames.practice : modeNames.workshop) + ' topics'}</h3><p className="settings-subtitle">Use ↑ and ↓ to reorder within a day. Edit loads the topic into the form above.</p>
             {days.map(day => {
               const members = visibleTopics.filter(t => dayOf(t) === day.id);
               return (
