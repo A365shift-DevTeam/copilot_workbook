@@ -50,7 +50,7 @@ const TOOLS = [
   ['removeFormat', 'Clear formatting', <svg key="c" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7V5h12v2M10 5 7 19M5 19h5M15 14l5 5M20 14l-5 5" /></svg>],
 ];
 
-const RichEditor = forwardRef(function RichEditor({ value, onChange, onBlur, disabled, fontSize, onFontSize }, ref) {
+const RichEditor = forwardRef(function RichEditor({ value, onChange, onBlur, disabled, fontSize, onFontSize, actions }, ref) {
   const el = useRef();
   const [active, setActive] = useState({});
   useImperativeHandle(ref, () => ({
@@ -121,6 +121,7 @@ const RichEditor = forwardRef(function RichEditor({ value, onChange, onBlur, dis
         <button type="button" className="rich-tool" title="Smaller text" aria-label="Smaller text" disabled={fontSize <= 14} onClick={() => onFontSize(fontSize - 2)}>A−</button>
         <span className="rich-size" aria-live="polite" aria-label={'Text size ' + fontSize}>{fontSize}</span>
         <button type="button" className="rich-tool" title="Larger text" aria-label="Larger text" disabled={fontSize >= 40} onClick={() => onFontSize(fontSize + 2)}>A+</button>
+        {actions}
       </div>
       <div ref={el} className="editor rich-editor" contentEditable={!disabled} suppressContentEditableWarning role="textbox" aria-multiline="true" aria-label="Editable prompt" spellCheck
         data-placeholder="Type or paste your exercise prompt here..." style={{ fontSize }} onInput={emit} onBlur={onBlur} onPaste={onPaste} />

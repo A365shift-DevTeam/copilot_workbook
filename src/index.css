@@ -675,3 +675,31 @@ html.dark { --timer-warn:#FBBF24; --timer-warn-soft:rgba(251,191,36,.12); }
 .rich-editor span[style*="background"] { border-radius:3px; padding:0 2px; }
 @media (min-width:701px) { .prompt-main > .rich { flex:1; } .rich .rich-editor { flex:1; height:auto; min-height:120px; } }
 @media (max-width:700px) { .rich-editor { min-height:300px; } }
+
+/* Completed prompts: green toggle in the toolbar, check mark on the tab. */
+.prompt-controls .tool-btn.done-btn.on { background:var(--accent-success); border-color:var(--accent-success); color:#fff; }
+.tabs-shell .prompt-tab.done:not(.active) { color:var(--accent-success); }
+.done-mark { font-weight:700; }
+
+/* Compact chrome so the prompt gets the height. */
+@media (min-width:701px) { .editor-header { padding:12px 22px 0; } .prompt-main, .editor-card > .prompt-main { padding:10px 22px; } .editor { padding:16px 22px; } }
+.editor-headline { margin-bottom:8px; }
+.editor-module { margin-bottom:0; font-size:12px; }
+.editor-headline h2 { font-size:clamp(19px,1.5vw,23px); }
+.editor-headline h2 .appicon { width:26px; height:26px; }
+.tabs-shell { padding:3px; }
+.tabs-shell .prompt-tab { padding:6px 12px; }
+.tabs-shell .add-tab { width:30px; height:30px; min-width:30px; }
+.rich-tools { padding:4px 6px; }
+.prompt-controls .tool-btn { width:32px; height:32px; }
+.copy-btn { min-height:32px; padding:5px 14px; }
+.editor-foot { margin-top:8px; }
+.editor-foot .prompt-title { margin:0; font-size:12px; font-weight:600; }
+.step-nav .btn { min-height:30px; padding:4px 12px; }
+.sidebar .topic .topic-prompts.all-done, .sidebar .topic:hover .topic-prompts.all-done { background:var(--accent-success); color:#fff; font-weight:700; }
+.sidebar .topic.active .topic-prompts.all-done { background:#fff; color:var(--accent-success); }
+
+/* Current topic lives in the navbar. */
+.header-heading .topic-heading { display:flex; align-items:center; gap:8px; }
+.header-heading .topic-heading .appicon { flex:none; width:22px; height:22px; }
+.header-heading .topic-heading span { min-width:0; overflow:hidden; text-overflow:ellipsis; }

@@ -184,6 +184,8 @@ export default function App({ onSignOut }) {
   const currentTab = current && (current.tabs.find(x => x.id === prefs.activeTabs[current.id]) || current.tabs[0]);
   const setTopic = (id, fn) => setTopics(ts => ts.map(t => (t.id === id ? fn(t) : t)));
   const selectTopic = id => updatePrefs({ selectedTopic: id });
+  const doneTabs = prefs.doneTabs || {};
+  const toggleDone = id => updatePrefs({ doneTabs: { ...doneTabs, [id]: !doneTabs[id] } });
   const selectTab = (topicId, tabId) => setPrefs(p => ({ ...p, activeTabs: { ...p.activeTabs, [topicId]: tabId } }));
 
   // ---- Prompt text: optimistic local update, debounced single-row save.
@@ -449,7 +451,7 @@ export default function App({ onSignOut }) {
     <>
       <header className="topbar">
         <div className="logo" aria-label="Ambot365"><img id="brandLogo" className="brand-logo-img" alt="Ambot365" src={logoSrc} onError={logoFallback} /></div>
-        <div className="header-heading"><h1>Microsoft 365 Copilot Prompt Workshop</h1></div>
+        <div className="header-heading">{current ? <><span className="editor-module">{days.find(d => d.id === dayOf(current))?.name}</span><h1 className="topic-heading">{showIcon(current) && <AppIcon icon={current.icon} iconData={current.iconData} />}<span>{current.name}</span></h1></> : <h1>Microsoft 365 Copilot Prompt Workshop</h1>}</div>
         <div className="header-actions">
           <div className="links-holder" ref={linksHolderRef}>
             <button className="btn links-button" type="button" aria-haspopup="true" aria-expanded={linksOpen} aria-controls="linksMenu" onClick={() => setLinksOpen(o => !o)}>Links ▾</button>
@@ -515,7 +517,7 @@ export default function App({ onSignOut }) {
                       <div className="day-topics">
                         {members.map((t, index) => (
                           <span key={t.id} style={{ display: 'contents' }}>
-                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}>{showIcon(t) && <AppIcon icon={t.icon} iconData={t.iconData} />}<span className="topic-name">{t.name}</span><span className="topic-prompts" title={t.tabs.length + (t.tabs.length === 1 ? ' prompt' : ' prompts')} aria-label={t.tabs.length + ' prompts'}>{t.tabs.length}</span></button>
+                            <button type="button" className={'topic' + (t.id === current?.id ? ' active' : '')} aria-pressed={t.id === current?.id} onClick={() => selectTopic(t.id)}>{showIcon(t) && <AppIcon icon={t.icon} iconData={t.iconData} />}<span className="topic-name">{t.name}</span>{(n => <span className={'topic-prompts' + (n === t.tabs.length ? ' all-done' : '')} title={n + ' of ' + t.tabs.length + ' completed'} aria-label={n + ' of ' + t.tabs.length + ' prompts completed'}>{n === t.tabs.length ? '✓' : n ? n + '/' + t.tabs.length : t.tabs.length}</span>)(t.tabs.filter(x => doneTabs[x.id]).length)}</button>
                             {!searching && day.id === 'day1' && (t.id === 'excel' || normalizedName(t.name) === 'excel') && index < members.length - 1 && <hr className="topic-divider" />}
                           </span>
                         ))}
@@ -538,24 +540,21 @@ export default function App({ onSignOut }) {
             ) : (
               <>
                 <div className="editor-header">
-                  <div className="editor-headline">
-                    <div className="editor-where"><span className="editor-module">{days.find(d => d.id === dayOf(current))?.name}</span><h2>{showIcon(current) && <AppIcon icon={current.icon} iconData={current.iconData} />}{current.name}</h2></div>
-                  </div>
                   <div className="tabs-shell" role="tablist" aria-label="Prompt tabs" onPointerDown={onTabsPointerDown} onPointerMove={onTabsPointerMove} onPointerUp={onTabsPointerUp} onPointerCancel={onTabsPointerUp} onClickCapture={onTabsClickCapture}>
-                    {current.tabs.map(x => <button key={x.id} type="button" className={'prompt-tab' + (x.id === currentTab?.id ? ' active' : '')} role="tab" aria-selected={x.id === currentTab?.id} title="Click to select; double-click to rename" onClick={() => selectTab(current.id, x.id)} onDoubleClick={() => openNameModal('rename')}>{x.name}</button>)}
+                    {current.tabs.map(x => <button key={x.id} type="button" className={'prompt-tab' + (x.id === currentTab?.id ? ' active' : '') + (doneTabs[x.id] ? ' done' : '')} role="tab" aria-selected={x.id === currentTab?.id} title="Click to select; double-click to rename" onClick={() => selectTab(current.id, x.id)} onDoubleClick={() => openNameModal('rename')}>{doneTabs[x.id] && <span className="done-mark" aria-label="Completed">✓ </span>}{x.name}</button>)}
                     <button type="button" className="add-tab" aria-label="Add prompt" title="Add prompt" onClick={() => openNameModal('add')}>+</button>
                   </div>
                 </div>
                 <div className="prompt-main">
-                  <div className="prompt-toolbar"><h3 className="prompt-title" title={tabNameShown}>{prefs.practiceMode ? modeNames.practice : modeNames.workshop} {tabIndex + 1} <span>of {current.tabs.length}</span></h3><div className="prompt-controls">
+                                    <RichEditor key={currentTab?.id || 'none'} ref={editorRef} value={currentTab?.text || ''} onChange={onEditorChange} onBlur={() => currentTab && flushText(currentTab.id)} disabled={!currentTab} fontSize={prefs.editorSize || 18} onFontSize={size => updatePrefs({ editorSize: size })} actions={<div className="prompt-controls">
                     <button className="btn small tool-btn" type="button" title="Rename prompt" aria-label="Rename prompt" onClick={() => openNameModal('rename')} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="m16 3 5 5-12 12-6 1 1-6L16 3Z" /><path d="m13 6 5 5" /></svg></button>
                     <button className="btn small tool-btn danger" type="button" title="Delete prompt" aria-label="Delete prompt" disabled={current.tabs.length <= 1} onClick={deleteTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7M14 10v7" /></svg></button>
                     <button className="btn small tool-btn" type="button" title="Paste prompt" aria-label="Paste prompt" onClick={pastePrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H5v17h14V4h-4" /><rect x="9" y="2" width="6" height="4" rx="1" /><path d="M8 11h8M8 15h6" /></svg></button>
+                    <button className={'btn small tool-btn done-btn' + (currentTab && doneTabs[currentTab.id] ? ' on' : '')} type="button" title={currentTab && doneTabs[currentTab.id] ? 'Completed — click to mark pending' : 'Mark as completed'} aria-label="Completed" aria-pressed={!!(currentTab && doneTabs[currentTab.id])} onClick={() => toggleDone(currentTab.id)} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="m8 12 3 3 5-6" /></svg></button>
                     <button className="btn primary copy-btn" type="button" onClick={copyPrompt} disabled={!currentTab}><svg className="svgicon" viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="13" rx="2" /><path d="M16 8V3H3v13h5" /></svg>Copy prompt</button>
-                  </div></div>
-                  <RichEditor key={currentTab?.id || 'none'} ref={editorRef} value={currentTab?.text || ''} onChange={onEditorChange} onBlur={() => currentTab && flushText(currentTab.id)} disabled={!currentTab} fontSize={prefs.editorSize || 18} onFontSize={size => updatePrefs({ editorSize: size })} />
+                  </div>} />
                   <div className="editor-foot">
-                    <span className="saved">Saved automatically</span><span className="word-count">{countWords(toPlainText(currentTab?.text || ''))} words</span>
+                    <h3 className="prompt-title" title={tabNameShown}>{prefs.practiceMode ? modeNames.practice : modeNames.workshop} {tabIndex + 1} <span>of {current.tabs.length}</span></h3><span className="saved">Saved automatically</span><span className="word-count">{countWords(toPlainText(currentTab?.text || ''))} words</span>
                     <div className="step-nav">
                       <button className="btn small" type="button" disabled={tabIndex <= 0} onClick={() => selectTab(current.id, current.tabs[tabIndex - 1].id)}>‹ Previous</button>
                       <button className="btn small" type="button" disabled={tabIndex < 0 || tabIndex >= current.tabs.length - 1} onClick={() => selectTab(current.id, current.tabs[tabIndex + 1].id)}>Next prompt ›</button>
@@ -568,7 +567,7 @@ export default function App({ onSignOut }) {
         </section>
       </main>
 
-      <div className={'backdrop' + (settingsOpen ? ' open' : '')} onClick={closeSettings} />
+      <div className={'backdrop' + (settingsOpen ? ' open' : '')} />
       <div className={'settings' + (settingsOpen ? ' open' : '')} aria-labelledby="settingsTitle" aria-modal="true" role="dialog" aria-hidden={!settingsOpen}>
         <header className="settings-head">
           <h2 id="settingsTitle">Settings</h2>
@@ -715,7 +714,7 @@ export default function App({ onSignOut }) {
         </div>
       </div>
 
-      <div className={'modal-backdrop' + (topicEditorOpen ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) clearTopicEdit(); }}>
+      <div className={'modal-backdrop' + (topicEditorOpen ? ' open' : '')} role="presentation">
         {topicEditorOpen && (
           <div className="modal-box topic-modal" role="dialog" aria-modal="true" aria-labelledby="topicModalTitle">
             <h2 id="topicModalTitle">{topicForm.editingId ? 'Edit topic' : 'Add a topic'}</h2>
@@ -724,7 +723,7 @@ export default function App({ onSignOut }) {
           </div>
         )}
       </div>
-      <div className={'modal-backdrop' + (nameModal ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) setNameModal(null); }}>
+      <div className={'modal-backdrop' + (nameModal ? ' open' : '')} role="presentation">
         <form className="modal-box" role="dialog" aria-modal="true" aria-labelledby="nameModalTitle" onSubmit={submitNameModal}>
           <h2 id="nameModalTitle">{nameModal === 'rename' ? 'Rename prompt tab' : 'Add prompt tab'}</h2>
           <p>{nameModal === 'rename' ? 'Update the tab name. Your prompt text will stay saved.' : 'Create another prompt under ' + (current?.name || '') + '.'}</p>

@@ -89,7 +89,7 @@ export default function Timer({ chime, notify, modalOpenRef, closeModalRef }) {
 
       {/* Portaled: the header's backdrop-filter would otherwise trap position:fixed overlays inside it. */}
       {createPortal(<>
-      <div className={'modal-backdrop' + (dialogOpen ? ' open' : '')} role="presentation" onClick={e => { if (e.target === e.currentTarget) setDialogOpen(false); }}>
+      <div className={'modal-backdrop' + (dialogOpen ? ' open' : '')} role="presentation">
         <form className="modal-box timer-dialog" role="dialog" aria-modal="true" aria-labelledby="timeModalTitle" onSubmit={submitCustom}>
           <h2 id="timeModalTitle">Set a timer</h2>
           <p>The countdown opens full screen so everyone can see it.</p>
